@@ -1011,6 +1011,13 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
             </div>
           )}
           {r.source && <p className="muted">Gemini · {r.source}</p>}
+          {r.playback && r.previousSummary && (
+            <details>
+              <summary>Earlier notes</summary>
+              <b>{r.previousTitle}</b>
+              <p>{r.previousSummary}</p>
+            </details>
+          )}
           <h2 className="detailTitle">{r.heading}</h2>
           <p>
             {r.author ? "@" + r.author + " · " : ""}
@@ -1195,4 +1202,19 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
       )}
     </Modal>
   );
+}
+
+export async function reviewPlayback(clip, folders) {
+  if (!personalKey) throw Error("Reconnect Gemini in this tab.");
+  const source = clip.sound
+    ? "Reel playback + audio"
+    : "Reel playback · video only";
+  const out = await ai("analyze", [{ folders, source }], null, {
+    mimeType: "video/webm",
+    data: clip.data,
+  });
+  const result = suggestion({}, out.items[0] || {});
+  if (!result.summary)
+    throw Error("Gemini could not verify the video. No summary saved.");
+  return { ...result, source };
 }

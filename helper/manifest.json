@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "ReelShelf Playback",
+  "version": "1.0.0",
+  "description": "Play your selected Instagram reels in a separate tab and return video to ReelShelf for Gemini summaries.",
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    { "matches": ["https://reelshelf-opal.vercel.app/*"], "js": ["bridge.js"] },
+    {
+      "matches": ["https://www.instagram.com/reel/*"],
+      "js": ["player.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

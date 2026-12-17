@@ -25,3 +25,8 @@ await writeFile(
   "dist/index.html",
   html + "\n<!--\n" + notes.join("\n").replaceAll("--", "—") + "\n-->",
 );
+const { zipSync } = await import("fflate");
+const files = {};
+for (const file of ["manifest.json", "bridge.js", "worker.js", "player.js"])
+  files["ReelShelf-Playback/" + file] = await readFile("helper/" + file);
+await writeFile("dist/ReelShelf-Playback.zip", zipSync(files));

@@ -27,6 +27,9 @@ export async function requestAI(
     },
   ];
   if (media) {
+    if (records[0]?.source?.startsWith("Reel playback"))
+      parts[0].text +=
+        " For this playback, write a standalone digest in English. Translate spoken and on-screen text. Explain the actual demonstration, argument or narrative and its outcome. Include specific examples and all named recommendations with their distinguishing features, steps, values or links. Anchor the digest with at least two short timestamped observations where possible. Flag uncertainty. Never infer content from the folder. If the recording is blank or unintelligible return an empty summary.";
     const files = Array.isArray(media) ? media : [media];
     if (
       task !== "analyze" ||

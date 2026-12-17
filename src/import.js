@@ -61,6 +61,11 @@ export function item(url, data = {}) {
     r.thumbnail = data.thumbnail;
   if (typeof data.source === "string")
     r.source = clean(data.source).slice(0, 70);
+  if (clean(data.playback).startsWith("Reel playback")) {
+    r.playback = clean(data.playback).slice(0, 70);
+    r.previousSummary = clean(data.previousSummary);
+    r.previousTitle = clean(data.previousTitle);
+  }
   const screen = cleanScreen(data.screen);
   if (screen.length) r.screen = screen;
   r.author = r.author.replace(/^@/, "");

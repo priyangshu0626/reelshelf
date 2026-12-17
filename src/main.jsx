@@ -1,3 +1,4 @@
+import { Playback } from "./Playback.jsx";
 import { CollectionGuide } from "./CollectionGuide.jsx";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -263,6 +264,34 @@ function App() {
       close();
       notify("Changes saved");
     }
+  }
+  async function savePlayback(id, details) {
+    const library = latest.current;
+    const items = library.items.map((r) => {
+      if (r.id !== id) return r;
+      const join = (a, b, delimiter) =>
+        [...new Set([a, b].filter(Boolean))].join(delimiter);
+      return {
+        ...r,
+        ...details,
+        playback: details.source,
+        previousSummary: r.summary || "",
+        previousTitle: r.title || "",
+        sites: join(r.sites, details.sites, " "),
+        movies: join(r.movies, details.movies, "; "),
+        screen: [
+          ...(r.screen || []),
+          ...(details.screen || []).filter(
+            (p) => !r.screen?.some((old) => old.name === p.name),
+          ),
+        ],
+      };
+    });
+    const next = { real: { ...library, items } };
+    if (!db.current) throw Error("Browser storage unavailable.");
+    await set("data", next, db.current);
+    latest.current = next.real;
+    update(next);
   }
   function favorite(r) {
     change(lib.items.map((v) => (r.id === v.id ? { ...v, star: !v.star } : v)));
@@ -570,6 +599,15 @@ function App() {
                   </button>
                 </div>
               </div>
+              {location.hostname === "reelshelf-opal.vercel.app" && (
+                <Playback
+                  rows={filtered}
+                  personal={personal}
+                  connect={() => modal("settings")}
+                  save={savePlayback}
+                  open={open}
+                />
+              )}
               {selection && (
                 <div className="bulk">
                   <button

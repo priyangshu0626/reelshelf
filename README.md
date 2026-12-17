@@ -4,6 +4,13 @@
 
 The standalone **ReelShelf.html** works offline for imports, organization and search. Online services such as Instagram previews and Gemini require a connection. Your library is separate for each browser profile and each site address. Use **Settings → Download backup** before clearing browser storage or moving to another device.
 
+## Video summaries in desktop Chrome (experimental)
+
+1. Download [ReelShelf Playback](https://reelshelf-opal.vercel.app/ReelShelf-Playback.zip), unzip it and keep the folder. Its source is in `helper/`. Open `chrome://extensions`, enable Developer mode and choose **Load unpacked**. Select the folder containing manifest.json. Remove the extension on this page when finished.
+2. Sign in on Instagram directly, reload the live ReelShelf site, and connect your own Gemini key. Choose **Test one reel** first. **Summarize** runs the remaining reel links in your current results. Keep Chrome awake with the temporary tab visible. Close that tab to interrupt playback. Use Pause in ReelShelf between videos.
+3. **Read summaries** shows completed digests. The helper reads the playing video element in its own Instagram tab, with available audio, and relays it to the app. The site sends that clip and folder names directly to Google for analysis, one request per reel. Usage limits, charges and Google's data handling terms apply. Only process videos you can share. Clips are held in memory. Results are stored locally. Keep one active library window to avoid conflicting edits.
+4. Playback is real-time. Unsupported lengths (outside 0.5–190 seconds), recordings over 12 MB, inaccessible videos, missing audio and changes to Instagram's player may limit coverage. A failed recording or API request pauses the queue. Review the link, skip it or retry. Completed videos are skipped. Post links are excluded. The helper is restricted to the production origin and Instagram reel pages. Forks need to update the production hostname in the manifest, worker and main.jsx.
+
 ## Download your Instagram ZIP
 
 1. In Instagram, go to **Profile → ☰ → Accounts Center**. Some versions call this **Meta Account**. You can also try [Accounts Center in a browser](https://accountscenter.instagram.com/info_and_permissions/dyi/).
