@@ -109,7 +109,7 @@ export function Guide() {
           <b>Saved</b>. Include collections if listed separately.
         </li>
         <li>
-          Set the date range to <b>All time</b> and format to <b>JSON</b>.
+          Set the date range to <b>All time</b> and format to <b>HTML</b>.
           Select <b>Start export</b>.
         </li>
         <li>
@@ -118,8 +118,8 @@ export function Guide() {
         </li>
       </ol>
       <p>
-        If your device unzipped it, select both <b>saved_posts.json</b> and{" "}
-        <b>saved_collections.json</b> inside the saved folder. HTML files work
+        If your device unzipped it, select both <b>saved_posts.html</b> and{" "}
+        <b>saved_collections.html</b> inside the saved folder. JSON files work
         too. If captions or collections are missing, try a second export in the
         other format.
       </p>

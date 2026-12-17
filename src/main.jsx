@@ -918,9 +918,9 @@ function App() {
           </p>
           {enabled ? (
             <p>
-              Gemini is enabled. Use Analyze to process filtered captions or
-              matching videos. You can also attach one video or screenshot
-              inside a save.
+              This browser has access to analysis. Test Gemini above, then use
+              Analyze to process filtered captions or matching videos. You can
+              also attach one video or screenshot inside a save.
             </p>
           ) : (
             <AIHelp />
