@@ -20,6 +20,15 @@ import {
   Hash,
   ExternalLink,
   Trash2,
+  Music,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  Gamepad2,
+  Trophy,
+  Shirt,
+  Heart,
+  Smile,
+  Sparkles as Stars,
 } from "lucide-react";
 import { readFiles, parseLines, merge, clean } from "./import.js";
 import { answer, categories, enrich, unique } from "./library.js";
@@ -33,6 +42,15 @@ export const icons = [
   Dumbbell,
   BookOpen,
   Hash,
+  Music,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  Gamepad2,
+  Trophy,
+  Shirt,
+  Heart,
+  Smile,
+  Stars,
 ];
 export const icon = (t) => icons[categories.indexOf(t)] || Hash;
 export function Modal({ title, close, children, wide = false }) {
@@ -164,6 +182,14 @@ export function Import({ close, commit, current, guide = false }) {
           </p>
           <div className="panel">
             <b>{added} new saves</b>
+            {result.structuredCollections && (
+              <p>
+                {result.items.filter((r) => r.date).length} save dates ·{" "}
+                {result.items.filter((r) => r.folders.length).length} items in
+                collections. Incorrect metadata folders from earlier imports
+                will be repaired.
+              </p>
+            )}
             <p>
               {result.items.length - added} already in your library. Existing
               notes and edits will be kept.
@@ -557,9 +583,22 @@ export function Cover({ r }) {
           }}
         />
       ) : (
-        <div className="pattern">
+        <div
+          className="pattern"
+          style={{
+            "--tone": Array.from(r.id).reduce(
+              (v, c) => (v * 31 + c.charCodeAt(0)) % 360,
+              0,
+            ),
+          }}
+        >
           <Icon />
-          <b>{r.links[0]?.split("/")[2] || r.films[0] || r.topic}</b>
+          <b>
+            {r.films[0] ||
+              r.links[0]?.split("/")[2] ||
+              r.folders[0] ||
+              (r.author ? "@" + r.author : r.topic)}
+          </b>
         </div>
       )}
     </div>
@@ -615,6 +654,19 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
     <Modal title={edit ? "Edit details" : "Save details"} close={close}>
       {!edit ? (
         <>
+          {r.url && (
+            <div className="actions quick">
+              <a
+                className="primary"
+                href={r.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open on Instagram <ArrowUpRight />
+              </a>
+              <button onClick={() => editing(true)}>Edit details</button>
+            </div>
+          )}
           <Cover r={r} />
           <h2 className="detailTitle">{r.heading}</h2>
           <p>
@@ -660,23 +712,25 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
               add the caption in Edit details to find links and titles.
             </p>
           )}
-          <div className="actions">
-            {r.url ? (
-              <a
-                href={r.url}
-                className="outline"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Instagram <ArrowUpRight />
-              </a>
-            ) : (
-              <small>Sample save</small>
-            )}
-            <button className="primary" onClick={() => editing(true)}>
-              Edit details
-            </button>
-          </div>
+          {!r.url && (
+            <div className="actions">
+              {r.url ? (
+                <a
+                  href={r.url}
+                  className="outline"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Instagram <ArrowUpRight />
+                </a>
+              ) : (
+                <small>Sample save</small>
+              )}
+              <button className="primary" onClick={() => editing(true)}>
+                Edit details
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <form

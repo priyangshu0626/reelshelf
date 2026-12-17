@@ -32,8 +32,15 @@ import {
   Square,
   Image as Photo,
 } from "lucide-react";
-import { demo, enrich, categories, find, unique } from "./library.js";
-import { merge } from "./import.js";
+import {
+  demo,
+  enrich,
+  categories,
+  find,
+  unique,
+  sortSaves,
+} from "./library.js";
+import { reconcile } from "./import.js";
 import {
   Guide,
   Import,
@@ -46,6 +53,7 @@ import {
   AIHelp,
 } from "./controls.jsx";
 import "./style.css";
+import { identity } from "./device.js";
 const colors = [
   "#8771e8",
   "#eb9b41",
@@ -101,6 +109,7 @@ function Logo() {
 }
 function App() {
   const [data, update] = useState(null),
+    [deviceId, setDeviceId] = useState(""),
     [err, error] = useState(""),
     [message, notify] = useState(""),
     [dialog, show] = useState(""),
@@ -160,6 +169,7 @@ function App() {
     }
   }, [message]);
   useEffect(() => {
+    window.scrollTo(0, 0);
     more(48);
     pick(startPicking.current ? [] : null);
     startPicking.current = false;
@@ -190,13 +200,7 @@ function App() {
       values = values.filter((r) =>
         kind === "Reel links" ? r.kind === "reel" : r.kind !== "reel",
       );
-    return find(values, q).sort((a, b) =>
-      sort === "Newest"
-        ? b.date - a.date
-        : sort === "Oldest"
-          ? a.date - b.date
-          : a.heading.localeCompare(b.heading),
-    );
+    return sortSaves(find(values, q), sort);
   }, [rows, q, nav, sort, topic, kind]);
   if (!data) return <p>Opening ReelShelf…</p>;
   function write(next) {
@@ -212,6 +216,7 @@ function App() {
     write({ ...data, [isDemo ? "sample" : "real"]: { items, folders } });
   }
   function visit(page) {
+    window.scrollTo(0, 0);
     go(page);
     toggle(false);
     query("");
@@ -229,14 +234,9 @@ function App() {
     modal("detail");
   }
   function commit(result) {
-    const items = merge(data.real?.items || [], result.items);
-    write({
-      ...data,
-      real: {
-        items,
-        folders: unique([...(data.real?.folders || []), ...result.folders]),
-      },
-    });
+    const real = reconcile(data.real, result);
+    const { items } = real;
+    write({ ...data, real });
     close();
     visit("All saves");
     notify("Library updated · " + items.length + " saves");
@@ -400,85 +400,110 @@ function App() {
           </button>
         </div>
         <div className="content">
+          {!isDemo &&
+            folders.includes("Owner") &&
+            folders.includes("Media") &&
+            rows.some((r) => !r.date) && (
+              <div className="repair">
+                <span>
+                  Restore collection names and save dates by importing the same
+                  Instagram ZIP again. Your edits will be kept.
+                </span>
+                <button className="primary" onClick={() => modal("import")}>
+                  Repair library
+                </button>
+              </div>
+            )}
           {isDemo && (
             <button className="mobile demoLabel" onClick={() => modal("guide")}>
               Demo library · Import your saves <ArrowUpRight />
             </button>
           )}
           {err && <p role="alert">{err}</p>}
-          <div className="title">
-            <h1>
-              {folder || nav}
-              <small>{filtered.length}</small>
-            </h1>
-            {folder && (
-              <button
-                className="square"
-                onClick={() => modal("rename")}
-                aria-label="Edit collection"
-              >
-                <FolderPen />
-              </button>
-            )}
-            <div className="tools">
-              <div className="sort">
-                <ArrowDownWideNarrow />
-                {sort}
-                <ChevronDown />
-                <select
-                  aria-label="Sort by"
-                  value={sort}
-                  onChange={(e) => order(e.target.value)}
+          <div className="sticky">
+            <div className="title">
+              <h1>
+                {folder || nav}
+                <small>{filtered.length}</small>
+              </h1>
+              {folder && (
+                <button
+                  className="square"
+                  onClick={() => modal("rename")}
+                  aria-label="Edit collection"
                 >
-                  {["Newest", "Oldest", "A–Z"].map((o) => (
-                    <option key={o}>{o}</option>
+                  <FolderPen />
+                </button>
+              )}
+              <div className="tools">
+                <div className="sort">
+                  <ArrowDownWideNarrow />
+                  <span>Sort by</span>
+                  {sort}
+                  <ChevronDown />
+                  <select
+                    aria-label="Sort by"
+                    value={sort}
+                    onChange={(e) => {
+                      order(e.target.value);
+                      window.scrollTo(0, 0);
+                    }}
+                  >
+                    {[
+                      "Newest",
+                      "Oldest",
+                      "A–Z",
+                      "Creator",
+                      "Collection",
+                      "Topic",
+                      "Most links",
+                      "Favorites first",
+                    ].map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="switch">
+                  {[LayoutGrid, List].map((Icon, i) => (
+                    <button
+                      key={i}
+                      className={view === (i ? "list" : "grid") ? "chosen" : ""}
+                      aria-label={i ? "List view" : "Grid view"}
+                      onClick={() => mode(i ? "list" : "grid")}
+                    >
+                      <Icon />
+                    </button>
                   ))}
-                </select>
-              </div>
-              <div className="switch">
-                {[LayoutGrid, List].map((Icon, i) => (
-                  <button
-                    key={i}
-                    className={view === (i ? "list" : "grid") ? "chosen" : ""}
-                    aria-label={i ? "List view" : "Grid view"}
-                    onClick={() => mode(i ? "list" : "grid")}
-                  >
-                    <Icon />
-                  </button>
-                ))}
+                </div>
               </div>
             </div>
-          </div>
-          <div className="filters">
-            <div className="chips">
-              {[
-                "All",
-                ...categories.slice(0, 5),
-                ...(categories.indexOf(topic) > 4 ? [topic] : []),
-              ].map((t) => {
-                const Icon = icon(t);
-                return (
-                  <button
-                    key={t}
-                    className={topic === t ? "chip current" : "chip"}
-                    onClick={() => choose(t)}
-                  >
-                    {t !== "All" && <Icon />}
-                    {t}
-                  </button>
-                );
-              })}
+            <div className="filters">
+              <div className="chips">
+                {["All", ...categories].map((t) => {
+                  const Icon = icon(t);
+                  return (
+                    <button
+                      key={t}
+                      className={topic === t ? "chip current" : "chip"}
+                      onClick={() => choose(t)}
+                    >
+                      {t !== "All" && <Icon />}
+                      {t}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                className={
+                  "chip filter " + (kind !== "All formats" ? "current" : "")
+                }
+                onClick={() => modal("filters")}
+                aria-label="Filters and actions"
+              >
+                <SlidersHorizontal />
+                <span>Filters</span>
+              </button>
             </div>
-            <button
-              className={
-                "chip filter " + (kind !== "All formats" ? "current" : "")
-              }
-              onClick={() => modal("filters")}
-              aria-label="Filters and actions"
-            >
-              <SlidersHorizontal />
-              <span>Filters</span>
-            </button>
           </div>
           {selection && (
             <div className="bulk">
@@ -534,7 +559,7 @@ function App() {
               </button>
             </div>
           ) : (
-            <div className={view}>
+            <div className={view + (isDemo ? "" : " imported")}>
               {filtered.slice(0, limit).map((r) => {
                 const Icon = icon(r.topic);
                 const checked = selection?.includes(r.id);
@@ -581,7 +606,12 @@ function App() {
                             : ""}
                         </small>
                       </div>
-                      <h3>{r.heading}</h3>
+                      <h3 title={r.heading}>{r.heading}</h3>
+                      {r.folders.length > 0 && r.url && (
+                        <div className="filed">
+                          <Folder /> {r.folders.join(" · ")}
+                        </div>
+                      )}
                       <div className="author">
                         {r.author
                           ? "@" + r.author
@@ -597,6 +627,18 @@ function App() {
                         )}
                       </div>
                     </div>
+                    {r.url && !selection && (
+                      <a
+                        href={r.url}
+                        className="watch"
+                        aria-label={"Open original on Instagram · " + r.id}
+                        title="Open original on Instagram"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ArrowUpRight />
+                      </a>
+                    )}
                     {selection ? (
                       <div className="heart">
                         {checked ? <CheckSquare /> : <Square />}
@@ -822,6 +864,23 @@ function App() {
               <Download />
               Download backup
             </button>
+          )}
+          {location.protocol === "https:" && (
+            <details
+              onToggle={(e) => {
+                if (e.currentTarget.open)
+                  identity()
+                    .then((d) => setDeviceId(d.id))
+                    .catch(() => setDeviceId("Browser storage unavailable"));
+              }}
+            >
+              <summary>Gemini device access</summary>
+              <p>
+                Public fingerprint for this browser. Only a site administrator
+                can authorize a browser to use the hosted Gemini quota.
+              </p>
+              <code>{deviceId}</code>
+            </details>
           )}
           <h3>Content analysis</h3>
           <p>

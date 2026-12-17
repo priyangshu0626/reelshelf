@@ -219,27 +219,39 @@ export function parseHTML(html, collections = false) {
   template.innerHTML = html;
   const items = [],
     folders = [];
+  // Instagram nests an Owner table and a Media heading inside each collection.
+  // Only a name/type pair identifies the collection in this layout.
+  const labels = [
+    ...template.content.querySelectorAll("td:first-child"),
+  ].filter(
+    (el) =>
+      /^(collection )?name$/i.test(clean(el.textContent)) &&
+      /^(collection )?type$/i.test(
+        clean(
+          el.parentElement.nextElementSibling?.firstElementChild?.textContent,
+        ),
+      ),
+  );
+  const markers = new Set(labels);
   let folder = "";
-  for (const el of template.content.querySelectorAll("td, h2, h3, a[href]")) {
-    const text = clean(el.textContent);
-    const nextLabel = clean(
-      el.parentElement?.nextElementSibling?.firstElementChild?.textContent,
-    );
-    if (
-      collections &&
-      ((el.tagName === "TD" &&
-        /^(collection )?name$/i.test(text) &&
-        (/^(type|collection type)$/i.test(nextLabel) ||
-          (!nextLabel &&
-            !el.closest("table")?.textContent.includes("Username")))) ||
-        (/^H/.test(el.tagName) && !/^saved collections$/i.test(text)))
-    ) {
-      const value =
-        el.tagName === "TD" ? el.nextElementSibling?.textContent : text;
-      if (value) {
-        folder = clean(value);
-        folders.push(folder);
+  for (const el of template.content.querySelectorAll(
+    "td:first-child,h2,h3,a[href]",
+  )) {
+    if (el.tagName !== "A") {
+      if (!collections) continue;
+      const heading =
+        !labels.length &&
+        /^H/.test(el.tagName) &&
+        !/^(saved collections|media|owner|hashtags|brand partner)$/i.test(
+          clean(el.textContent),
+        );
+      if (markers.has(el) || heading) {
+        folder = clean(
+          heading ? el.textContent : el.nextElementSibling?.textContent,
+        );
+        if (folder) folders.push(folder);
       }
+      continue;
     }
     const url = el.getAttribute("href");
     if (!instagram(url)) continue;
@@ -247,13 +259,22 @@ export function parseHTML(html, collections = false) {
       el.closest("._a6-g,article") ||
       el.closest("._a6-p,table,section") ||
       el.parentElement;
-    const values = {};
-    for (const cell of block.querySelectorAll("td"))
+    const values = Object.create(null);
+    for (const cell of block.querySelectorAll("td:first-child"))
       if (cell.nextElementSibling)
         values[clean(cell.textContent).toLowerCase()] =
           cell.nextElementSibling.textContent;
-    const title = block.querySelector("h2,._a6-h")?.textContent;
-    const date = block.querySelector("time,._a6-o")?.textContent;
+    const title = block.querySelector(
+      ":scope > h2,:scope > ._a6-h",
+    )?.textContent;
+    // A collection footer is its update date, not the time an item was saved.
+    const footer =
+      block.querySelector("time,._a6-o") ||
+      (block.parentElement?.nextElementSibling?.matches("._a6-o") &&
+        block.parentElement.nextElementSibling);
+    const date = collections
+      ? 0
+      : footer?.getAttribute?.("datetime") || footer?.textContent;
     items.push(
       item(url, {
         author:
@@ -287,11 +308,14 @@ export async function readFiles(files) {
     names = [],
     count = 0,
     total = 0,
-    backup = false;
+    backup = false,
+    structuredCollections = false;
   const limit = 64 * 1024 * 1024;
   function parse(name, text) {
     count++;
     const coll = /collection/i.test(name.split("/").pop());
+    if (coll && /\.html?$/i.test(name) && />Type<\/td>/i.test(text))
+      structuredCollections = true;
     const result = /\.html?$/i.test(name)
       ? parseHTML(text, coll)
       : /\.(txt|tsv)$/i.test(name)
@@ -338,6 +362,44 @@ export async function readFiles(files) {
     items,
     folders: unique([...names, ...items.flatMap((r) => r.folders)]),
     count,
+    structuredCollections,
     backup,
+  };
+}
+
+// Repair the earlier HTML parser's headings only on a matching re-import.
+// Keep custom folders, notes, edits, stars and all items outside the new export.
+export function reconcile(lib, result) {
+  const existing = lib?.items || [],
+    folders = lib?.folders || [];
+  const fresh = new Set(result.items.map((r) => r.id));
+  const reserved = new Set(
+    ["Media", "Owner", "Hashtags", "Brand partner"].filter(
+      (n) => !result.folders.includes(n),
+    ),
+  );
+  const repair = !!(
+    result.structuredCollections &&
+    folders.includes("Owner") &&
+    folders.includes("Media") &&
+    existing.some(
+      (r) => fresh.has(r.id) && !r.date && r.folders.includes("Owner"),
+    )
+  );
+  const before = repair
+    ? existing.map((r) =>
+        fresh.has(r.id)
+          ? { ...r, folders: r.folders.filter((f) => !reserved.has(f)) }
+          : r,
+      )
+    : existing;
+  const items = merge(before, result.items);
+  return {
+    items,
+    folders: unique([
+      ...folders.filter((f) => !repair || !reserved.has(f)),
+      ...result.folders,
+      ...items.flatMap((r) => r.folders),
+    ]),
   };
 }

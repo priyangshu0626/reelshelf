@@ -83,17 +83,15 @@ try {
     ),
     "messages/inbox/private.json": strToU8("this should never be read"),
   };
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "saved.zip",
-      mimeType: "application/zip",
-      buffer: Buffer.from(zipSync(f)),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "saved.zip",
+    mimeType: "application/zip",
+    buffer: Buffer.from(zipSync(f)),
+  });
   await click("Import to library");
   await page.waitForSelector("article");
   assert.equal(await page.locator("article").count(), 2);
-  await page.getByText("My films", { exact: true }).click();
+  await page.locator("aside").getByText("My films", { exact: true }).click();
   assert.equal(await page.locator("article").count(), 1);
   await click("Open Inception");
   await page.getByRole("link", { name: "https://example.com/" }).waitFor();
@@ -138,27 +136,26 @@ try {
   await click("Clear library");
   await page.getByText("Demo library", { exact: true }).first().waitFor();
   await click("Import saves");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "backup.json",
-      mimeType: "application/json",
-      buffer,
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer,
+  });
   await click("Import to library");
   assert.equal(await page.locator("article").count(), 3);
   await click("Import saves");
   const sampleHtml =
     '<table><tr><td>Name</td><td>Weekend food</td></tr><tr><td>Type</td><td>Private</td></tr></table><article><div>URL<div><a href="https://instagram.com/reel/Food123/">post</a></div></div><table><tr><td>Caption</td><td>Pasta recipe</td></tr><tr><td>Username</td><td>cook</td></tr></table></article>';
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "saved_collections.html",
-      mimeType: "text/html",
-      buffer: Buffer.from(sampleHtml),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "saved_collections.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(sampleHtml),
+  });
   await click("Import to library");
-  await page.getByText("Weekend food", { exact: true }).click();
+  await page
+    .locator("aside")
+    .getByText("Weekend food", { exact: true })
+    .click();
   await click("Open Pasta recipe");
   await page.getByText(/@cook/).last().waitFor();
   await click("Close");

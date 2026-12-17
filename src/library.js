@@ -8,6 +8,15 @@ export const categories = [
   "Fitness",
   "Learning",
   "Other",
+  "Music",
+  "Career",
+  "Finance",
+  "Gaming",
+  "Sports",
+  "Style",
+  "Relationships",
+  "Humor",
+  "AI tools",
 ];
 export const unique = (a) => [...new Set(a.filter(Boolean))];
 export function websites(text) {
@@ -37,18 +46,57 @@ export function websites(text) {
     }),
   );
 }
+const extraRules = [
+  [
+    "Music",
+    /\b(songs?|music|singer|lyrics?|concert|guitar|piano|playlist|spotify|melody|vocals?|gaana)\b/i,
+  ],
+  [
+    "Career",
+    /\b(career|job[s]?|interns?|internships?|resume|interviews?|hiring|linkedin|salary|recruitment|placement[s]?|cv)\b/i,
+  ],
+  [
+    "Finance",
+    /\b(finance|stocks?|investing|investment[s]?|mutual funds?|markets?|money|tax|equity|ipo|trading|credit cards?|banking|loan|budgeting)\b/i,
+  ],
+  [
+    "Gaming",
+    /\b(game[s]?|gameplay|gaming|steam|gta|playstation|xbox|minecraft|far cry)\b/i,
+  ],
+  [
+    "Sports",
+    /\b(sport[s]?|cricket|ipl|football|soccer|formula ?1|f1|racing|motorsport|tennis|olympics)\b/i,
+  ],
+  [
+    "Style",
+    /\b(clothes|clothing|style|fashion|outfits?|sneakers|shoes|skincare|makeup|haircut|jewell?ery)\b/i,
+  ],
+  [
+    "Relationships",
+    /\b(relationships?|couples?|dating|love|wife|husband|girlfriend|boyfriend|marriage|heartbreak|friendship|bestie)\b/i,
+  ],
+  [
+    "Humor",
+    /\b(comedy|funny|humou?r|jokes?|memes?|satire|relatable|standup|skits?|parody)\b/i,
+  ],
+  [
+    "AI tools",
+    /\b(ai|artificial intelligence|chatgpt|claude|grok|gemini|llm[s]?|kimi|antigravity|prompts?|midjourney|agents?|perplexity)\b/i,
+  ],
+];
 const rules = [
   [
     "Movies & TV",
-    /\b(films?|movies?|cinema|netflix|thrillers?|sci-fi|watchlist|anime|series|drama|imdb|documentary|bollywood|hollywood|tv show|season \d+)\b/i,
+    /\b(films?|movies?|cinema|netflix|thrillers?|sci-fi|watchlist|anime|series|drama|imdb|documentary|bollywood|hollywood|tv show|season \d+|romcom|webseries|kdrama|ott|movie[s]?recommendations|filmy|imdb\w*)\b/i,
   ],
+  ...extraRules,
   [
     "Food",
-    /\b(caf[eé]|restaurants?|cook\w*|food\w*|recipes?|pasta|bake|baking|latte|dinner|snacks?|breakfast|lunch|kitchen|ingredients|dessert|coffee|sushi|pizza)\b/i,
+    /\b(caf[eé]|restaurants?|cook\w*|food\w*|recipes?|pasta|bake|baking|latte|dinner|snacks?|breakfast|lunch|kitchen|ingredients|dessert|coffee|sushi|pizza|paneer|veg|biryani|curry|dosa)\b/i,
   ],
   [
     "Travel",
-    /\b(travel\w*|trip\w*|tours?|hotels?|flights?|beach\w*|itinerary|destinations?|vacation|holiday|backpacking|places to visit|hikes?|trek\w*)\b/i,
+    /\b(travel\w*|trips?|tours?|hotels?|flights?|beach\w*|itinerary|destinations?|vacation|holiday|backpacking|places to visit|hikes?|trek\w*)\b/i,
   ],
   [
     "Fitness",
@@ -61,11 +109,11 @@ const rules = [
   ["Websites", /\b(websites?|sites?|online tools?|web apps?|urls?)\b/i],
   [
     "Tech",
-    /\b(tech\w*|coding|gadgets?|apps?|ai|python|laptop|headphones|camera|iphone|software|programming)\b/i,
+    /\b(tech\w*|coding|gadgets?|apps?|ai|python|laptop|headphones|camera|iphone|software|programming|github|mac|apple|macbook|finder|android|windows|shortcuts?|chrome|extension|computers?|webdev|excel|powerpoint)\b/i,
   ],
   [
     "Learning",
-    /\b(books?|study|learning|courses?|tutorials?|education|finance|excel|skills?|productivity|tips)\b/i,
+    /\b(books?|study|learning|courses?|tutorials?|education|mba|college[s]?|student[s]?|academics?|university|scholarship[s]?|exam[s]?|skills?|productivity|tips)\b/i,
   ],
 ];
 export function enrich(record) {
@@ -92,16 +140,21 @@ export function enrich(record) {
   );
   const infer = (t) =>
     rules.find(([, re]) => re.test(t.replaceAll("_", " ")))?.[0];
+  const inFolder = infer(r.folders.join(" "));
+  const lead = (r.caption || "").split(/[#\n]/)[0];
   r.topic = categories.includes(r.category)
     ? r.category
     : r.films.length
       ? "Movies & TV"
-      : infer(text) ||
+      : inFolder ||
+        infer(lead) ||
+        infer(text) ||
+        infer(r.author || "") ||
         (r.links.length ? "Websites" : infer(r.folders.join(" "))) ||
         "Other";
   r.topics = unique([
     r.topic,
-    r.links.length ? "Websites" : "",
+    r.links.length || /\bwebsites?\b/i.test(text) ? "Websites" : "",
     r.films.length ? "Movies & TV" : "",
   ]);
   r.missing = !(text || r.links.length || r.films.length);
@@ -109,7 +162,7 @@ export function enrich(record) {
     r.title ||
     r.films[0] ||
     r.summary ||
-    r.caption?.split("\n")[0] ||
+    r.caption?.split("\n")[0]?.trim() ||
     r.links[0]?.split("/")[2] ||
     (r.kind === "reel" ? "Reel" : "Post") +
       (r.author ? " by @" + r.author : " · " + r.id);
@@ -127,7 +180,7 @@ export function enrich(record) {
   );
   return r;
 }
-function normalize(str) {
+export function normalize(str) {
   return str
     .toLowerCase()
     .normalize("NFKD")
@@ -335,3 +388,24 @@ export const demo = [
   kind: "reel",
   url: "",
 }));
+
+export function sortSaves(list, sort) {
+  const byName = (a, b) =>
+    a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  return list.sort((a, b) => {
+    if (sort === "A–Z") return byName(a.heading, b.heading);
+    if (sort === "Creator")
+      return byName(a.author || "~", b.author || "~") || b.date - a.date;
+    if (sort === "Collection")
+      return (
+        byName(a.folders[0] || "~", b.folders[0] || "~") || b.date - a.date
+      );
+    if (sort === "Topic") return byName(a.topic, b.topic) || b.date - a.date;
+    if (sort === "Most links")
+      return b.links.length - a.links.length || b.date - a.date;
+    if (sort === "Favorites first")
+      return Number(b.star) - Number(a.star) || b.date - a.date;
+    if (!a.date || !b.date) return Number(!!b.date) - Number(!!a.date);
+    return sort === "Oldest" ? a.date - b.date : b.date - a.date;
+  });
+}

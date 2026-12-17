@@ -156,3 +156,23 @@ test("five thousand saves import once even across duplicate batches", () => {
   const out = parseJSON(list.concat(list));
   assert.equal(out.items.length, 5000);
 });
+test("re-import fixes old headings and preserves edits and unrelated records", async () => {
+  const { reconcile } = await import("../src/import.js");
+  const old = item(href, {
+    folders: ["Owner", "Custom"],
+    notes: "keep",
+    star: true,
+  });
+  const other = item("https://instagram.com/p/extra12/");
+  const latest = item(href, { folders: ["Films"], date: 1750000000 });
+  const fixed = reconcile(
+    { items: [old, other], folders: ["Owner", "Media", "Custom"] },
+    { structuredCollections: true, items: [latest], folders: ["Films"] },
+  );
+  assert.deepEqual(fixed.folders, ["Custom", "Films"]);
+  assert.deepEqual(fixed.items[0].folders, ["Custom", "Films"]);
+  assert.equal(fixed.items[0].notes, "keep");
+  assert.equal(fixed.items[0].date, 1750000000000);
+  assert.ok(fixed.items[0].star);
+  assert.equal(fixed.items[1].id, other.id);
+});
