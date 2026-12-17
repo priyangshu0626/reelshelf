@@ -2,7 +2,7 @@ import { categories } from "./src/library.js";
 export const tasks = {
   ask: 'Answer the library question concisely using ONLY the supplied records. If information is missing say so. Return JSON {"answer":"short answer with bracketed 1-based reference numbers","refs":[1,2]} where refs contains relevant input numbers.',
   analyze:
-    "Review each saved Instagram item, including any attached media (speech and visible text). Extract only explicitly supported information. Leave unknown values empty. No invented titles, links or facts. Give a concise descriptive title and a short summary, including actionable details. Use a semicolon-separated string for movies and spaces between website URLs. Use category from " +
+    "Review each saved Instagram item, including any attached media (speech and visible text). For screen captures focus on the reel itself, ignoring the surrounding browser interface, comments and unrelated names. Extract only explicitly supported information. Leave unknown values empty. No invented titles, links or facts. Give a concise descriptive title and a short summary, including actionable details. Use a semicolon-separated string for movies and spaces between website URLs. Use category from " +
     categories.join(", ") +
     '. Return JSON {"items":[{"ref":1,"title":"","summary":"","sites":"","movies":"","category":""}]} using input ref numbers.',
 };

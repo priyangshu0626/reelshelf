@@ -1,3 +1,4 @@
+import { TabClip } from "./capture.jsx";
 import { requestAI } from "../ai.js";
 let personalKey = "";
 const personalModel = "gemini-3.1-flash-lite";
@@ -598,8 +599,16 @@ export function Analyze({ rows, close, apply }) {
     error("");
     stop.current = false;
     let completed = progress;
+    let nextRequest = 0;
     try {
       while (completed < queue.length && !stop.current) {
+        // Space personal-key requests while still allowing Stop between batches.
+        if (personalKey && nextRequest > Date.now()) {
+          await new Promise((resolve) =>
+            setTimeout(resolve, nextRequest - Date.now()),
+          );
+          if (stop.current) break;
+        }
         const batch = queue.slice(
           completed,
           completed + (files.length ? 1 : 12),
@@ -608,6 +617,7 @@ export function Analyze({ rows, close, apply }) {
           ? await prepareMedia(byId.get(batch[0].id), hosted)
           : null;
         if (stop.current) break;
+        nextRequest = Date.now() + 4200;
         const out = await ai(
           "analyze",
           batch.map((r) => ({ ...r, source: clip?.source || "Caption" })),
@@ -674,7 +684,14 @@ export function Analyze({ rows, close, apply }) {
       <p>
         Starting sends matching text, creator names, notes, folders and any
         matched files to Gemini {via()}. Usage charges may apply. Results save
-        automatically after each batch.
+        automatically after each batch.{" "}
+        {queue.length > 0 && !done && (
+          <>
+            This will send about{" "}
+            {Math.ceil((queue.length - progress) / (files.length ? 1 : 12))}{" "}
+            requests.
+          </>
+        )}
       </p>
       {busy || progress > 0 ? (
         <>
@@ -865,6 +882,8 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
     [busy, working] = useState(false),
     [err, error] = useState(""),
     [media, attach] = useState(),
+    [recording, record] = useState(false),
+    [clip, setClip] = useState(null),
     [preview, showPreview] = useState(false),
     [folder, name] = useState("");
   const r = enrich(draft);
@@ -882,23 +901,25 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
     );
   };
   async function analyze() {
+    if (recording || busy) return;
     working(true);
     error("");
     try {
-      const clip = media ? await prepareMedia(media, hosted) : null;
+      const prepared =
+        media || clip ? await prepareMedia(clip || media, hosted) : null;
       const out = await ai(
         "analyze",
-        [{ ...draft, source: clip?.source || "Caption" }],
+        [{ ...draft, source: prepared?.source || "Caption" }],
         null,
-        clip?.media,
+        prepared?.media,
       );
       const next = suggestion(draft, out.items[0]);
-      if (clip && draft.source === "Caption" && out.items[0].summary)
+      if (prepared && draft.source === "Caption" && out.items[0].summary)
         next.summary = clean(out.items[0].summary);
       set({
         ...next,
-        source: clip?.source || "Caption",
-        ...(clip ? { thumbnail: clip.thumbnail } : {}),
+        source: prepared?.source || "Caption",
+        ...(prepared ? { thumbnail: prepared.thumbnail } : {}),
       });
       editing(true);
     } catch (e) {
@@ -1017,6 +1038,7 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (busy || recording) return;
             save({
               ...draft,
               folders: unique([...draft.folders, folder.trim()]),
@@ -1025,24 +1047,40 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
         >
           {enabled ? (
             <div className="panel">
+              {!media && r.url && (
+                <TabClip
+                  url={r.url}
+                  busy={busy}
+                  onClip={setClip}
+                  onRecording={record}
+                />
+              )}
               <b>Analyze with Gemini</b>
               <p>
                 Send this save’s text and optional screenshot or video to Gemini{" "}
                 {via()}. Only use files you have permission to share.{" "}
                 {hosted
                   ? "Up to 100 MB. Videos over 2.85 MB use sampled frames and up to 80 seconds of audio."
-                  : "Up to 12 MB."}
+                  : "Up to 12 MB."}{" "}
                 Check the suggestions before saving.
               </p>
-              <input
-                type="file"
-                accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp"
-                onChange={(e) => attach(e.target.files[0])}
-              />
+              {!clip && !recording && (
+                <input
+                  type="file"
+                  disabled={busy}
+                  aria-label="Attach video or image"
+                  accept="video/mp4,video/webm,video/quicktime,image/jpeg,image/png,image/webp"
+                  onChange={(e) => attach(e.target.files[0])}
+                />
+              )}
               <button
                 type="button"
-                className="outline"
-                disabled={busy || !(media || draft.caption || draft.notes)}
+                className="primary"
+                disabled={
+                  busy ||
+                  recording ||
+                  !(clip || media || draft.caption || draft.notes)
+                }
                 onClick={analyze}
               >
                 {busy ? "Analyzing…" : "Send to Gemini"}
@@ -1104,7 +1142,7 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
               <Trash2 />
               Remove
             </button>
-            <button className="primary" disabled={busy}>
+            <button className="primary" disabled={busy || recording}>
               Save changes
             </button>
           </div>

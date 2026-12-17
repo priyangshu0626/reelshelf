@@ -1496,3 +1496,46 @@ progress {
 dialog code {
   overflow-wrap: anywhere;
 }
+
+.tabClip {
+  border-bottom: 1px solid #ddd6f8;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+}
+.tabClip a {
+  color: var(--accent);
+  font-weight: 700;
+}
+.tabClip p {
+  margin: 8px 0 12px;
+}
+.clipReview {
+  display: block;
+  margin-top: 12px;
+  width: 100%;
+  max-height: 38vh;
+  background: #18132d;
+  border-radius: 12px;
+}
+
+.cardSummary {
+  color: #636074;
+  font-size: 12.5px;
+  margin: 5px 0 8px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.cardSummary svg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  vertical-align: -2px;
+}
+.list .cardSummary {
+  -webkit-line-clamp: 2;
+}

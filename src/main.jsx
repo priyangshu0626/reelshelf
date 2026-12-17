@@ -651,6 +651,14 @@ function App() {
                             </small>
                           </div>
                           <h3 title={r.heading}>{r.heading}</h3>
+                          {r.summary && r.summary !== r.heading && (
+                            <p className="cardSummary">
+                              {r.source && (
+                                <Sparkles aria-label={"Gemini · " + r.source} />
+                              )}{" "}
+                              {r.summary}
+                            </p>
+                          )}
                           {r.folders.length > 1 && r.url && (
                             <div className="filed">
                               <Folder /> {r.folders.slice(1).join(" · ")}

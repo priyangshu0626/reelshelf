@@ -257,6 +257,67 @@ try {
       assert.equal(called.at(-1)[1].inlineData.mimeType, "video/mp4");
       assert.equal(called.at(-1)[1].inlineData.data, clip.toString("base64"));
     }
+    if (process.env.MOCK_SITE) {
+      // This fixture produces a synthetic stream in an isolated Chrome context.
+      // Never request a real display or microphone during automation.
+      await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 180;
+        const ctx = canvas.getContext("2d");
+        let attempt = 0;
+        navigator.mediaDevices.getDisplayMedia = async (opts) => {
+          if (
+            opts.systemAudio !== "exclude" ||
+            opts.selfBrowserSurface !== "exclude"
+          )
+            throw Error("Capture hints missing");
+          const stream = canvas.captureStream(12);
+          const track = stream.getVideoTracks()[0];
+          const displaySurface = ++attempt === 1 ? "window" : "browser";
+          track.getSettings = () => ({ displaySurface });
+          let frame = 0;
+          const id = setInterval(() => {
+            if (track.readyState === "ended") {
+              clearInterval(id);
+              return;
+            }
+            ctx.fillStyle = frame++ % 2 ? "red" : "blue";
+            ctx.fillRect(0, 0, 320, 180);
+            ctx.fillStyle = "white";
+            ctx.fillRect(120, 50, 80, 80);
+          }, 100);
+          return stream;
+        };
+      });
+      await click("Open Pasta recipe");
+      await click("Analyze video");
+      await click("Record a tab");
+      await page.getByText(/Only a single browser tab/).waitFor();
+      await click("Record a tab");
+      await page.getByRole("button", { name: "Stop recording" }).waitFor();
+      await page.waitForTimeout(1500);
+      await click("Stop recording");
+      await page.getByLabel("Review recorded tab").waitFor();
+      const beforeSend = called.length;
+      await shot("review-tab");
+      await click("Send to Gemini");
+      await page
+        .getByRole("button", { name: "Send to Gemini", exact: true })
+        .waitFor({ timeout: 16000 });
+      assert.deepEqual(
+        await page.locator("dialog [role=alert]").allTextContents(),
+        [],
+      );
+      await page
+        .getByText(/Gemini · Video. Review/)
+        .waitFor({ timeout: 14000 });
+      assert.equal(called.length, beforeSend + 1);
+      assert.equal(called.at(-1)[1].inlineData.mimeType, "video/webm");
+      await click("Discard recording");
+      assert.equal(await page.locator("video").count(), 0);
+      await click("Close");
+    }
     await click("Ask library");
     await page
       .getByPlaceholder("Which websites did I save?")

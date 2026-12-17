@@ -104,6 +104,12 @@ export async function prepareMedia(file, hosted) {
     const loaded = until(v, "loadeddata");
     v.src = url;
     await loaded;
+    // Chrome MediaRecorder WebM files can omit duration until a seek.
+    if (!Number.isFinite(v.duration) && file.type === "video/webm") {
+      const durationReady = until(v, "durationchange");
+      v.currentTime = 1e7;
+      await durationReady;
+    }
     const duration = v.duration;
     async function seek(time) {
       const ready = until(v, "seeked");
