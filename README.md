@@ -26,6 +26,14 @@ If your browser automatically expands the ZIP, select both **saved_posts.html** 
 - Repeat imports merge by Instagram shortcode. Existing edits are kept, blank fields can be filled, and folder memberships are combined. Removing a save on Instagram does not remove your local copy.
 - Choose **Settings → Download backup** to save your personal library. Import this JSON on another browser or device. Keep backups private. A restore merges with existing records. Back up first and clear the local library before restoring if you need an exact replacement.
 
+## Collection guides
+
+Open any imported folder to see its guide. Select a bar to filter by theme. Search inside the guide or switch to the regular grid or list. The guide groups the text you already imported, including Gemini summaries when available. Its themes never create or rename an Instagram folder. Ask library searches the current folder when one is open.
+
+- Movie collections have a watchlist, a view by save and a queue of saves without a title. Multiple recommendations can come from one reel, and each title links back to the original saves. Genre counts overlap. Names mentioned for comparison may also appear. When the caption only advertises a list, inspect the original or use tab recording.
+- Other guides surface details like food locations, prices, ingredient excerpts, music credits, software names, course requirements, quoted questions and links when found. Check dates and claims with the original source. The overview and filters are based on saved text and can miss or misclassify items.
+- A ReelShelf JSON backup can carry private folder notes in `briefs` and additional title details in `items[].screen`. Only import trusted backups. These stay in your local library. The website contains no personal catalog.
+
 ## What Instagram supplies
 
 A username cannot grant access to your private saves. [Meta's Instagram API overview](https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api) describes the professional account features. ReelShelf never asks for an Instagram password, cookies or a session token. It does not automatically synchronize or fetch private videos.

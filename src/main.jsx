@@ -1,3 +1,4 @@
+import { CollectionGuide } from "./CollectionGuide.jsx";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { get, set, createStore } from "idb-keyval";
@@ -111,6 +112,7 @@ function App() {
     [current, select] = useState(""),
     [menu, toggle] = useState(false),
     [view, mode] = useState("grid"),
+    [guide, setGuide] = useState(true),
     [sort, order] = useState("Newest"),
     [q, query] = useState(""),
     [nav, go] = useState("All saves"),
@@ -217,11 +219,20 @@ function App() {
       );
   }
   function change(items, folders = lib.folders) {
-    write({ ...data, real: { items, folders } });
+    write({
+      ...data,
+      real: {
+        ...lib,
+        items,
+        folders,
+        briefs: lib.briefs?.filter((b) => folders.includes(b.folder)),
+      },
+    });
   }
   function visit(page) {
     window.scrollTo(0, 0);
     go(page);
+    setGuide(true);
     toggle(false);
     query("");
 
@@ -303,6 +314,7 @@ function App() {
     close();
     visit("folder:" + f);
   }
+  const showingGuide = !!folder && guide && !selection;
   const selected = lib.items.find((r) => r.id === current);
   return (
     <>
@@ -491,14 +503,32 @@ function App() {
                       </select>
                     </div>
                     <div className="switch">
+                      {!!folder && (
+                        <button
+                          aria-label="Collection guide"
+                          title="Collection guide"
+                          className={showingGuide ? "chosen" : ""}
+                          onClick={() => {
+                            pick(null);
+                            setGuide(true);
+                          }}
+                        >
+                          <Library />
+                        </button>
+                      )}
                       {[LayoutGrid, List].map((Icon, i) => (
                         <button
                           key={i}
                           className={
-                            view === (i ? "list" : "grid") ? "chosen" : ""
+                            !showingGuide && view === (i ? "list" : "grid")
+                              ? "chosen"
+                              : ""
                           }
                           aria-label={i ? "List view" : "Grid view"}
-                          onClick={() => mode(i ? "list" : "grid")}
+                          onClick={() => {
+                            setGuide(false);
+                            mode(i ? "list" : "grid");
+                          }}
                         >
                           <Icon />
                         </button>
@@ -565,7 +595,21 @@ function App() {
                   <button onClick={() => pick(null)}>Cancel</button>
                 </div>
               )}
-              {!filtered.length ? (
+              {showingGuide && filtered.length ? (
+                <CollectionGuide
+                  key={folder + "-" + kind + "-" + q}
+                  brief={
+                    !q && kind === "All formats"
+                      ? lib.briefs?.find((b) => b.folder === folder)
+                      : undefined
+                  }
+                  folder={folder}
+                  rows={filtered}
+                  open={open}
+                  sort={sort}
+                  toggle={favorite}
+                />
+              ) : !filtered.length ? (
                 <div className="empty">
                   <Inbox />
                   <h2>
@@ -712,7 +756,7 @@ function App() {
                   })}
                 </div>
               )}
-              {limit < filtered.length && (
+              {!showingGuide && limit < filtered.length && (
                 <button
                   className="outline next"
                   onClick={() => more(limit + 48)}
@@ -738,7 +782,13 @@ function App() {
         />
       )}
       {dialog === "ask" && (
-        <Ask close={close} rows={rows} open={open} enabled={enabled} />
+        <Ask
+          close={close}
+          rows={folder ? rows.filter((r) => r.folders.includes(folder)) : rows}
+          scope={folder}
+          open={open}
+          enabled={enabled}
+        />
       )}
       {dialog === "detail" && selected && (
         <Detail

@@ -99,6 +99,9 @@ try {
   await page.waitForSelector("article");
   assert.equal(await page.locator("article").count(), 2);
   await page.locator("aside").getByText("My films", { exact: true }).click();
+  await page.getByText("Your watchlist", { exact: true }).waitFor();
+  assert.equal(await page.locator(".filmCard").count(), 1);
+  await click("Grid view");
   assert.equal(await page.locator("article").count(), 1);
   await click("Ask library");
   await click("What movies did I save?");
@@ -135,7 +138,7 @@ try {
   await click("Add 3 to collection");
   await page.getByLabel("Collection name").fill("Testing");
   await click("Save");
-  assert.equal(await page.locator("article").count(), 3);
+  assert.equal(await page.locator(".guideCard").count(), 3);
   const download = page.waitForEvent("download");
   await click("Settings");
   await click("Download backup");
@@ -205,6 +208,8 @@ try {
     .locator("aside")
     .getByText("Weekend food", { exact: true })
     .click();
+  await page.locator(".guideCard").first().waitFor();
+  await click("Grid view");
   await click("Open Pasta recipe");
   await page.getByText(/@cook/).last().waitFor();
   await click("Close");
@@ -319,9 +324,7 @@ try {
       await click("Close");
     }
     await click("Ask library");
-    await page
-      .getByPlaceholder("Which websites did I save?")
-      .fill("Pasta recipe");
+    await page.getByPlaceholder("Ask about Weekend food…").fill("Pasta recipe");
     await click("Ask Gemini");
     await page.getByText("example.org [1]").waitFor();
     assert.match(JSON.stringify(called.at(-1)), /How to make pasta/);

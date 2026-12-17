@@ -131,8 +131,6 @@ export function enrich(record) {
     /(?:^|\n)(?:[•*-]|\d+[.)])?\s*([^\n|#]{2,64}?)\s+\((?:19|20)\d{2}\)/g,
   ))
     if (rules[0][1].test(text + " " + r.folders.join(" "))) names.push(m[1]);
-  if (rules[0][1].test(text))
-    for (const m of text.matchAll(/["“]([^"”\n]{2,65})[”"]/g)) names.push(m[1]);
   r.films = unique(
     (r.movies ? r.movies.split(/[;\n]/) : names).map((n) =>
       n.trim().replace(/^[“"']|[”"']$/g, ""),
@@ -174,6 +172,9 @@ export function enrich(record) {
       text,
       ...r.folders,
       ...r.films,
+      ...(r.screen || []).map((p) =>
+        [p.name, p.aka, p.hook, p.year, p.type, ...p.genres].join(" "),
+      ),
       ...r.links,
       ...r.topics,
     ].join(" "),

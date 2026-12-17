@@ -61,6 +61,8 @@ export function item(url, data = {}) {
     r.thumbnail = data.thumbnail;
   if (typeof data.source === "string")
     r.source = clean(data.source).slice(0, 70);
+  const screen = cleanScreen(data.screen);
+  if (screen.length) r.screen = screen;
   r.author = r.author.replace(/^@/, "");
   return r;
 }
@@ -103,6 +105,17 @@ export function parseJSON(data, collections = false) {
       ),
       folders: unique((data.folders || []).map(clean)),
       backup: true,
+      briefs: (Array.isArray(data.briefs) ? data.briefs : [])
+        .map((b) => ({
+          folder: clean(b?.folder),
+          text: clean(b?.text).slice(0, 950),
+          terms: unique(
+            (Array.isArray(b?.terms) ? b.terms : []).map((t) =>
+              clean(t).slice(0, 60),
+            ),
+          ).slice(0, 6),
+        }))
+        .filter((b) => b.text && b.folder),
     };
   function walk(o, folder = "", inCollections = collections, depth = 0) {
     if (depth > 40) return;
@@ -312,6 +325,7 @@ export function parseLines(text, folder = "", caption = "", author = "") {
 const savedFile =
   /(^|\/)(?:saved(?:_(?:posts?|reels?|collections?|saved_media|media|saved_collections))?|collections)(?:_\d+)?\.(?:json|html?)$/i;
 export async function readFiles(files) {
+  const briefs = [];
   let records = [],
     names = [],
     count = 0,
@@ -332,6 +346,7 @@ export async function readFiles(files) {
     for (const r of result.items) records.push(r);
     names.push(...result.folders);
     backup ||= result.backup;
+    if (result.briefs) briefs.push(...result.briefs);
   }
   function check(n) {
     total += n;
@@ -371,6 +386,7 @@ export async function readFiles(files) {
     folders: unique([...names, ...items.flatMap((r) => r.folders)]),
     count,
     structuredCollections,
+    briefs,
     backup,
   };
 }
@@ -402,12 +418,47 @@ export function reconcile(lib, result) {
       )
     : existing;
   const items = merge(before, result.items);
+  const briefs = [
+    ...new Map(
+      [...(lib?.briefs || []), ...(result.briefs || [])].map((b) => [
+        b.folder,
+        b,
+      ]),
+    ).values(),
+  ];
   return {
     items,
+    ...(briefs.length ? { briefs } : {}),
     folders: unique([
       ...folders.filter((f) => !repair || !reserved.has(f)),
       ...result.folders,
       ...items.flatMap((r) => r.folders),
     ]),
   };
+}
+
+export function cleanScreen(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .slice(0, 120)
+    .map((p) => ({
+      name: clean(p?.name).slice(0, 150),
+      aka: clean(p?.aka).slice(0, 150),
+      hook: clean(p?.hook).slice(0, 600),
+      note: clean(p?.note).slice(0, 55),
+      genres: unique(
+        (Array.isArray(p?.genres) ? p.genres : []).map((g) =>
+          clean(g).slice(0, 40),
+        ),
+      ).slice(0, 5),
+      year: /^[12][0-9]{3}$/.test(String(p?.year)) ? String(p.year) : "",
+      type: clean(p?.type).slice(0, 25) || "Title",
+      link:
+        typeof p?.link === "string" &&
+        URL.canParse(p.link) &&
+        /^https:\/\/[a-z0-9.-]+\//i.test(p?.link)
+          ? clean(p.link).slice(0, 560)
+          : "",
+    }))
+    .filter((p) => p.name && p.hook);
 }

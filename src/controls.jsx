@@ -1,3 +1,4 @@
+import { MovieNotes } from "./CollectionGuide.jsx";
 import { TabClip } from "./capture.jsx";
 import { requestAI } from "../ai.js";
 let personalKey = "";
@@ -45,8 +46,8 @@ import {
   Smile,
   Sparkles as Stars,
 } from "lucide-react";
-import { readFiles, parseLines, merge, clean } from "./import.js";
-import { answer, categories, enrich, unique } from "./library.js";
+import { cleanScreen, readFiles, parseLines, merge, clean } from "./import.js";
+import { answer, categories, enrich, unique, normalize } from "./library.js";
 export const icons = [
   Globe,
   Film,
@@ -347,7 +348,18 @@ function payload(r, i, compact = false) {
     summary: r.summary?.slice(0, compact ? 260 : 1200),
     notes: r.notes?.slice(0, compact ? 220 : 1200),
     folders: r.folders.join(", ").slice(0, 120),
-    movies: r.movies?.slice(0, 160),
+    movies: r.movies?.slice(0, 450),
+    ...(compact && r.screen?.length
+      ? {
+          titleDetails: r.screen
+            .slice(0, 4)
+            .map((p) =>
+              [p.name, p.type, p.genres.join("/"), p.hook.slice(0, 140)].join(
+                " · ",
+              ),
+            ),
+        }
+      : {}),
     sites: r.sites?.slice(0, 160),
     tags: r.tags?.slice(0, 90),
     category: r.category,
@@ -389,6 +401,12 @@ function suggestion(row, s) {
   const next = { ...row };
   for (const k of ["title", "summary", "sites", "movies", "category"])
     if (clean(s[k]) && !next[k]) next[k] = clean(s[k]);
+  if (!next.screen?.length && s.screen?.length) {
+    const valid = cleanScreen(s.screen)
+      .filter((p) => normalize(next.movies || "").includes(normalize(p.name)))
+      .map((p) => ({ ...p, link: "", note: "Gemini suggestion" }));
+    if (valid.length) next.screen = valid;
+  }
   return next;
 }
 export function AIHelp() {
@@ -724,22 +742,43 @@ export function Analyze({ rows, close, apply }) {
     </Modal>
   );
 }
-export function Ask({ rows, close, open, enabled }) {
+export function Ask({ rows, close, open, enabled, scope }) {
   const [q, query] = useState(""),
     [result, set] = useState(null),
     [busy, working] = useState(false),
     [err, error] = useState("");
-  const options = [
-    "Which websites did I save?",
-    "What movies did I save?",
-    "Find travel reels",
-  ];
+  const options =
+    scope && !/movies|film|cinema/i.test(scope)
+      ? unique(
+          rows
+            .filter((r) => r.title && r.title.length < 65)
+            .map((r) => r.title),
+        ).slice(0, 3)
+      : [
+          "Which websites did I save?",
+          "What movies did I save?",
+          "Find travel reels",
+        ];
   async function askAI() {
     working(true);
     error("");
     try {
       const candidates = ranked(rows, q).slice(0, 75);
-      const data = await ai("ask", candidates, q);
+      const words = normalize(q)
+        .split(" ")
+        .filter((w) => w.length > 2);
+      const score = (p) => {
+        const text = normalize(
+          [p.name, p.aka, p.hook, p.type, ...p.genres].join(" "),
+        );
+        return words.reduce((n, w) => n + Number(text.includes(w)), 0);
+      };
+      const focus = candidates.map((r) =>
+        !r.screen?.length
+          ? r
+          : { ...r, screen: [...r.screen].sort((a, b) => score(b) - score(a)) },
+      );
+      const data = await ai("ask", focus, q);
       set({
         summary: clean(data.answer),
         matches: unique((data.refs || []).map((i) => candidates[i - 1])).map(
@@ -755,7 +794,7 @@ export function Ask({ rows, close, open, enabled }) {
     }
   }
   return (
-    <Modal title="Ask your library" close={close}>
+    <Modal title={scope ? "Ask · " + scope : "Ask your library"} close={close}>
       <p>
         Press Enter to search locally by keyword, creator or folder.{" "}
         {enabled && "Use Ask Gemini for a longer question."}
@@ -771,7 +810,9 @@ export function Ask({ rows, close, open, enabled }) {
         <input
           autoFocus
           required
-          placeholder="Which websites did I save?"
+          placeholder={
+            scope ? "Ask about " + scope + "…" : "Which websites did I save?"
+          }
           value={q}
           onChange={(e) => {
             query(e.target.value);
@@ -811,9 +852,9 @@ export function Ask({ rows, close, open, enabled }) {
             {busy ? "Asking…" : "Ask Gemini"}
           </button>
           <p className="muted">
-            Searches the entire library locally, then sends your question and
-            text from up to 75 relevant saves to Gemini {via()}. Answers can
-            miss details.
+            Searches {scope ? "this collection" : "the library"} locally, then
+            sends your question and text from up to 75 relevant saves to Gemini{" "}
+            {via()}. Answers can miss details.
           </p>
         </>
       ) : (
@@ -977,11 +1018,15 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
             {r.date ? " · " + new Date(r.date).toLocaleDateString() : ""}
           </p>
           {r.summary && <p>{r.summary}</p>}
-          {r.films.length > 0 && (
-            <div className="panel">
-              <b>Movie & TV titles</b>
-              <p>{r.films.join(" · ")}</p>
-            </div>
+          {r.screen?.length ? (
+            <MovieNotes profiles={r.screen} />
+          ) : (
+            r.films.length > 0 && (
+              <div className="panel">
+                <b>Movie & TV titles</b>
+                <p>{r.films.join(" · ")}</p>
+              </div>
+            )
           )}
           {r.links.length > 0 && (
             <div className="panel">
