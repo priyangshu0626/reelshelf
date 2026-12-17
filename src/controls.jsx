@@ -852,7 +852,7 @@ export function Cover({ r }) {
             {r.films[0] ||
               r.links[0]?.split("/")[2] ||
               (r.author ? "@" + r.author : r.folders[0]) ||
-              (r.author ? "@" + r.author : r.topic)}
+              (r.kind === "reel" ? "Reel" : "Post")}
           </b>
         </div>
       )}

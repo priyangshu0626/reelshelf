@@ -955,7 +955,7 @@ input {
     display: none;
   }
   .top .primary,
-  .askbtn,
+  .top .askbtn,
   .filter {
     padding: 0;
     width: 40px;
@@ -1437,6 +1437,8 @@ input {
     justify-content: space-between;
   }
   .tools .analyze {
+    width: auto;
+    font-size: 12px;
     height: 34px;
     padding: 0 10px;
   }
@@ -1472,4 +1474,25 @@ input {
 progress {
   width: 100%;
   accent-color: var(--accent);
+}
+
+@media (max-width: 520px) {
+  .imported .meta {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .imported .meta small {
+    display: block;
+  }
+  .sticky .tools .analyze svg {
+    width: 15px;
+  }
+}
+@media (max-width: 365px) {
+  .sticky .tools .analyze svg {
+    display: none;
+  }
+}
+dialog code {
+  overflow-wrap: anywhere;
 }

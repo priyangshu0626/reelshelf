@@ -193,6 +193,13 @@ try {
   assert.equal(await page.evaluate(() => document.body.scrollWidth), 390);
   await page.waitForTimeout(310);
   await shot("mobile-library");
+  if (page.url().startsWith("https://")) {
+    assert.ok(
+      await page
+        .locator(".tools .analyze")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
   await page
     .locator("aside")
@@ -240,13 +247,11 @@ try {
     if (process.env.TEST_CLIP) {
       await click("Analyze");
       const clip = await readFile(process.env.TEST_CLIP);
-      await page
-        .locator("dialog input[type=file]")
-        .setInputFiles({
-          name: "Food123.mp4",
-          mimeType: "video/mp4",
-          buffer: clip,
-        });
+      await page.locator("dialog input[type=file]").setInputFiles({
+        name: "Food123.mp4",
+        mimeType: "video/mp4",
+        buffer: clip,
+      });
       await click("Start analysis");
       await click("Done");
       assert.equal(called.at(-1)[1].inlineData.mimeType, "video/mp4");
