@@ -15,8 +15,18 @@ try {
     errors.push(e);
   });
   page.on("console", (m) => console.log(m.text().slice(0, 200)));
+  if (process.env.MOCK_SITE) {
+    await page.route("https://test.invalid/", (route) =>
+      route.fulfill({ path: "dist/index.html", contentType: "text/html" }),
+    );
+    await page.route("https://test.invalid/api/ai", (route) =>
+      route.fulfill({ status: 403, json: { error: "Test visitor" } }),
+    );
+  }
   await page.goto(
-    process.env.APP_URL || pathToFileURL(resolve("dist/index.html")).href,
+    process.env.MOCK_SITE
+      ? "https://test.invalid/"
+      : process.env.APP_URL || pathToFileURL(resolve("dist/index.html")).href,
   );
   await page.waitForSelector(".welcome");
   await page.evaluate(() => document.fonts.ready);
@@ -25,6 +35,11 @@ try {
       await page.screenshot({ path: process.env.SHOTS + "/" + name + ".png" });
   };
   await shot("desktop");
+  assert.equal(await page.locator("article").count(), 0);
+  assert.equal(
+    await page.getByText(/demo library|sample saves|movies & tv/i).count(),
+    0,
+  );
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).first().click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -141,13 +156,44 @@ try {
   assert.equal(await page.locator("article").count(), 3);
   await click("Import saves");
   const sampleHtml =
-    '<table><tr><td>Name</td><td>Weekend food</td></tr><tr><td>Type</td><td>Private</td></tr></table><article><div>URL<div><a href="https://instagram.com/reel/Food123/">post</a></div></div><table><tr><td>Caption</td><td>Pasta recipe</td></tr><tr><td>Username</td><td>cook</td></tr></table></article>';
-  await page.locator("input[type=file]").setInputFiles({
-    name: "saved_collections.html",
-    mimeType: "text/html",
-    buffer: Buffer.from(sampleHtml),
-  });
+    '<table><tr><td>Name</td><td>Weekend food</td></tr><tr><td>Type</td><td>Private</td></tr></table><h2>Owner</h2><table><tr><td>Name</td><td>My handle</td></tr></table><h3>Media</h3><article><div>URL<div><a href="https://instagram.com/reel/Food123/">post</a></div></div><table><tr><td>Caption</td><td>Pasta recipe</td></tr><tr><td>Username</td><td>cook</td></tr></table></article>';
+  await page.locator("input[type=file]").setInputFiles([
+    {
+      name: "saved_posts.html",
+      mimeType: "text/html",
+      buffer: Buffer.from(
+        '<section><div><div class="_a6-g"><a href="https://instagram.com/reel/Food123/">Link</a></div></div><div class="_a6-o">Feb 10, 2020 10:00 am</div></section>',
+      ),
+    },
+    {
+      name: "saved_collections.html",
+      mimeType: "text/html",
+      buffer: Buffer.from(sampleHtml),
+    },
+  ]);
   await click("Import to library");
+  assert.equal(
+    await page
+      .locator("aside")
+      .getByText(/^(Media|Owner|My handle)$/)
+      .count(),
+    0,
+  );
+  await page.getByLabel("Sort by").selectOption("Oldest");
+  assert.match(
+    await page.locator("article").first().innerText(),
+    /Feb 10, 2020/,
+  );
+  await page.getByLabel("Sort by").selectOption("Newest");
+  assert.doesNotMatch(
+    await page.locator("article").first().innerText(),
+    /Feb 10, 2020/,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), 390);
+  await page.waitForTimeout(310);
+  await shot("mobile-library");
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page
     .locator("aside")
     .getByText("Weekend food", { exact: true })
@@ -155,6 +201,81 @@ try {
   await click("Open Pasta recipe");
   await page.getByText(/@cook/).last().waitFor();
   await click("Close");
+  if (page.url().startsWith("https://")) {
+    // Synthetic key and responses stay in this test browser.
+    const called = [];
+    await page.route(
+      "https://generativelanguage.googleapis.com/**",
+      async (route) => {
+        const req = route.request();
+        assert.equal(req.headers()["x-goog-api-key"], "test-only-placeholder");
+        const parts = req.postDataJSON().contents[0].parts;
+        called.push(parts);
+        const result = parts[0].text.includes("Review each saved")
+          ? {
+              items: [
+                { ref: 1, title: "Pasta recipe", summary: "How to make pasta" },
+              ],
+            }
+          : { answer: "example.org [1]", refs: [1] };
+        await route.fulfill({
+          json: {
+            candidates: [
+              { content: { parts: [{ text: JSON.stringify(result) }] } },
+            ],
+          },
+        });
+      },
+    );
+    await click("Settings");
+    await page.getByLabel("Gemini API key").fill("test-only-placeholder");
+    await click("Test and connect");
+    await page.getByText(/Gemini connected/).waitFor();
+    assert.equal(called.length, 1);
+    assert.doesNotMatch(JSON.stringify(called[0]), /Weekend food|Pasta recipe/);
+    await click("Close");
+    await click("Analyze");
+    await click("Start analysis");
+    await click("Done");
+    if (process.env.TEST_CLIP) {
+      await click("Analyze");
+      const clip = await readFile(process.env.TEST_CLIP);
+      await page
+        .locator("dialog input[type=file]")
+        .setInputFiles({
+          name: "Food123.mp4",
+          mimeType: "video/mp4",
+          buffer: clip,
+        });
+      await click("Start analysis");
+      await click("Done");
+      assert.equal(called.at(-1)[1].inlineData.mimeType, "video/mp4");
+      assert.equal(called.at(-1)[1].inlineData.data, clip.toString("base64"));
+    }
+    await click("Ask library");
+    await page
+      .getByPlaceholder("Which websites did I save?")
+      .fill("Pasta recipe");
+    await click("Ask Gemini");
+    await page.getByText("example.org [1]").waitFor();
+    assert.match(JSON.stringify(called.at(-1)), /How to make pasta/);
+    await click("Close");
+    await page.reload();
+    await page.getByText("Connect Gemini", { exact: true }).waitFor();
+    await click("Settings");
+    assert.equal(await page.getByLabel("Gemini API key").inputValue(), "");
+    const saved = page.waitForEvent("download");
+    await click("Download backup");
+    const json = await readFile(await (await saved).path(), "utf8");
+    assert.doesNotMatch(json, /test-only-placeholder/);
+    const row = JSON.parse(json).items.find((r) => r.id === "Food123");
+    if (process.env.TEST_CLIP) {
+      assert.equal(row.source, "Video");
+      assert.match(row.thumbnail, /^data:image\/jpeg;base64,/);
+    }
+    assert.equal(row.summary, "How to make pasta");
+    assert.deepEqual(row.folders, ["Weekend food"]);
+  }
   assert.deepEqual(errors, []);
   console.log("Smoke checks passed");
 } finally {

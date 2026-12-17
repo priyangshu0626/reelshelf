@@ -47,7 +47,13 @@ export default async function handler(req, res) {
       error: "This browser is not enabled for hosted Gemini.",
     });
   const { task, records, media, question } = JSON.parse(raw);
-  if (task === "status") return reply(200, { ai: true });
+  if (task === "status") {
+    const credits = await gateway
+      .getCredits()
+      .then((r) => Number(r.balance) > 0)
+      .catch(() => null);
+    return reply(200, { ai: credits !== false, credits });
+  }
   const now = Date.now();
   for (const [id, t] of hits) if (t < now - 120000) hits.delete(id);
   const sig = req.headers["x-shelf-signature"];
@@ -99,7 +105,7 @@ export default async function handler(req, res) {
   try {
     const result = await generateText({
       model: gateway(
-        process.env.REELSHELF_MODEL || "google/gemini-3.1-flash-lite",
+        process.env.REELSHELF_MODEL || "google/gemini-2.5-flash-lite",
       ),
       maxRetries: 0,
       maxOutputTokens: task === "ask" ? 1800 : 5200,
@@ -122,32 +128,16 @@ export default async function handler(req, res) {
     return reply(200, output);
   } catch (e) {
     const status = Number(e.statusCode || e.cause?.statusCode) || 502;
-    // Return only known diagnostic terms, never provider payloads or credentials.
-    const diagnostic = [e.message, e.cause?.message, e.type, e.name]
-      .join(" ")
-      .toLowerCase();
-    const hints = [
-      ...new Set(
-        diagnostic.match(
-          /\b(?:account|organization|team|verify|verified|verification|phone|payment|billing|balance|credits?|provisioned|disabled|activated|suspended|blocked|restricted|country|region|oidc|policy|model|tokens?|provider|unauthorized|authentication|api key|access_policy_denied|forbidden|permission|free tier|invalid|denied|rate limit|enable|expired|terms|add|funds|trial|deployment|abuse|plan|budget|spend|purchase|permission_denied)\b/g,
-        ) || [],
-      ),
-    ].slice(0, 10);
     const reason =
       e instanceof SyntaxError
         ? "The reply was incomplete. Retry a smaller batch."
-        : status === 403 || status === 401
-          ? "Vercel AI Gateway refused access (" +
-            status +
-            "). Check your team’s AI Gateway settings. " +
-            hints.join(" · ")
-          : status === 402
-            ? "AI Gateway credits are unavailable."
-            : status === 429
-              ? "Gemini is busy. Wait a minute and try again."
-              : "Gemini request failed (" +
-                status +
-                "). Try again or check the Gateway model.";
+        : status === 402 || status === 403
+          ? "Vercel AI Gateway is unavailable. Check credits and model access or connect your own Gemini key in Settings."
+          : status === 429
+            ? "Gemini is busy. Wait a minute and try again."
+            : "Gemini request failed (" +
+              status +
+              "). Try again or check the Gateway model.";
     return reply(502, { error: reason });
   }
 }

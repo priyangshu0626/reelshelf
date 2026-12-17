@@ -1,3 +1,13 @@
+import { requestAI } from "../ai.js";
+let personalKey = "";
+const personalModel = "gemini-3.1-flash-lite";
+function via() {
+  return personalKey
+    ? "directly through Google"
+    : hosted
+      ? "via Vercel"
+      : "via the local server";
+}
 import { hostedCall } from "./device.js";
 import { prepareMedia } from "./media.js";
 import { ranked } from "./library.js";
@@ -343,6 +353,16 @@ function payload(r, i, compact = false) {
   };
 }
 async function ai(task, rows, question, media) {
+  if (personalKey)
+    return requestAI(
+      {
+        task,
+        records: rows.map((r, i) => payload(r, i, task === "ask")),
+        question,
+        media,
+      },
+      { key: personalKey, model: personalModel },
+    );
   if (hosted)
     return hostedCall({
       task,
@@ -375,13 +395,127 @@ export function AIHelp() {
     <details>
       <summary>Gemini access</summary>
       <p>
-        Hosted Gemini is restricted to authorized devices. You can also run the
-        repository locally with a Gemini API key in the server’s .env file. See
-        the README for setup. AI can review captions, screenshots or video
-        files, and answer longer questions. Selected content goes to Google only
-        when you request AI. Usage charges may apply.
+        On the live site, open Settings to connect your own Gemini key for this
+        tab. You can also run the repository locally with a Gemini API key in
+        the server’s .env file. See the README for setup. AI can review
+        captions, screenshots or video files, and answer longer questions.
+        Selected content goes to Google only when you request AI. Usage charges
+        may apply.
       </p>
     </details>
+  );
+}
+export function GeminiConnection({ active, change, noCredits, hostedReady }) {
+  const entry = useRef();
+  const [busy, working] = useState(false),
+    [err, error] = useState("");
+  const alive = useRef(true);
+  useEffect(
+    () => () => {
+      alive.current = false;
+    },
+    [],
+  );
+  async function connect(e) {
+    e.preventDefault();
+    const key = entry.current.value.trim();
+    entry.current.value = "";
+    if (!key) return;
+    working(true);
+    error("");
+    try {
+      const result = await requestAI(
+        {
+          task: "ask",
+          question: "Which website is mentioned?",
+          records: [
+            { ref: 1, caption: "The featured website is example.org." },
+          ],
+        },
+        { key, model: personalModel },
+      );
+      if (!/example\.org/i.test(result?.answer))
+        throw Error("Unable to verify the sample answer. Try again.");
+      if (alive.current) {
+        personalKey = key;
+        change(true);
+      }
+    } catch (e) {
+      error(
+        e.message.startsWith("Gemini returned")
+          ? e.message
+          : "Could not verify the connection. Check your key and network, then retry.",
+      );
+    } finally {
+      working(false);
+    }
+  }
+  return (
+    <section className="panel">
+      <b>{active ? "Gemini connected · this tab" : "Connect Gemini"}</b>
+      {active ? (
+        <>
+          <p>
+            Google answered the test question. Your key stays in memory until
+            you disconnect, reload or close this tab.
+          </p>
+          <button
+            className="outline"
+            onClick={() => {
+              personalKey = "";
+              change(false);
+            }}
+          >
+            Disconnect personal key
+          </button>
+        </>
+      ) : (
+        <>
+          {noCredits && (
+            <p>
+              Hosted analysis has no credits available. You can use your own key
+              below.
+            </p>
+          )}
+          {hostedReady && (
+            <p>
+              This browser can use Vercel AI Gateway. A personal key is
+              optional.
+            </p>
+          )}
+          <p>
+            Use a dedicated{" "}
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Google AI Studio key <ArrowUpRight />
+            </a>
+            . This tab sends it directly to Google with a sample question. It
+            stays in memory only and clears on reload. Google’s terms and usage
+            charges may apply.
+          </p>
+          <form onSubmit={connect} autoComplete="off">
+            <label>
+              Gemini API key
+              <input
+                type="password"
+                ref={entry}
+                required
+                autoComplete="off"
+                disabled={busy}
+                placeholder="Paste your private key here"
+              />
+            </label>
+            <button className="primary" disabled={busy}>
+              {busy ? "Testing…" : "Test and connect"}
+            </button>
+          </form>
+          {err && <p role="alert">{err}</p>}
+        </>
+      )}
+    </section>
   );
 }
 export function GeminiTest() {
@@ -390,13 +524,8 @@ export function GeminiTest() {
     status("Testing…");
     try {
       if (file) {
-        const { media } = await prepareMedia(file, hosted);
-        const out = await ai(
-          "analyze",
-          [{ folders: [], source: "Video" }],
-          null,
-          media,
-        );
+        const { media, source } = await prepareMedia(file, hosted);
+        const out = await ai("analyze", [{ folders: [], source }], null, media);
         status("Gemini video · " + out.items[0].summary);
       } else {
         const out = await ai(
@@ -419,8 +548,8 @@ export function GeminiTest() {
     <details>
       <summary>Test Gemini</summary>
       <p>
-        This sends a sample question or a video you choose to Gemini via Vercel.
-        No library data is included.
+        This sends a sample question or a video you choose to Gemini {via()}. No
+        library data is included.
       </p>
       <button
         className="outline"
@@ -544,8 +673,8 @@ export function Analyze({ rows, close, apply }) {
       </div>
       <p>
         Starting sends matching text, creator names, notes, folders and any
-        matched files to Gemini {hosted ? "via Vercel" : ""}. Usage charges may
-        apply. Results save automatically after each batch.
+        matched files to Gemini {via()}. Usage charges may apply. Results save
+        automatically after each batch.
       </p>
       {busy || progress > 0 ? (
         <>
@@ -602,7 +731,8 @@ export function Ask({ rows, close, open, enabled }) {
         sites: [],
       });
     } catch (e) {
-      error(e.message);
+      error(e.message + " Showing local matches.");
+      set(answer(rows, q));
     } finally {
       working(false);
     }
@@ -610,15 +740,15 @@ export function Ask({ rows, close, open, enabled }) {
   return (
     <Modal title="Ask your library" close={close}>
       <p>
-        Search all saves by topic, creator, title or collection. Local answers
-        use the text in your library.
+        Press Enter to search locally by keyword, creator or folder.{" "}
+        {enabled && "Use Ask Gemini for a longer question."}
       </p>
       <form
         className="ask"
         onSubmit={(e) => {
           e.preventDefault();
-          if (enabled) askAI();
-          else set(answer(rows, q));
+          error("");
+          set(answer(rows, q));
         }}
       >
         <input
@@ -642,6 +772,7 @@ export function Ask({ rows, close, open, enabled }) {
             <button
               key={x}
               onClick={() => {
+                error("");
                 query(x);
                 set(answer(rows, x));
               }}
@@ -664,8 +795,8 @@ export function Ask({ rows, close, open, enabled }) {
           </button>
           <p className="muted">
             Searches the entire library locally, then sends your question and
-            text from up to 75 relevant saves to Gemini{" "}
-            {hosted ? "via Vercel" : ""}. Answers can miss details.
+            text from up to 75 relevant saves to Gemini {via()}. Answers can
+            miss details.
           </p>
         </>
       ) : (
@@ -896,9 +1027,8 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
             <div className="panel">
               <b>Analyze with Gemini</b>
               <p>
-                Send this save’s text and optional screenshot or video to Google{" "}
-                {hosted ? "via Vercel" : ""}. Only use files you have permission
-                to share.{" "}
+                Send this save’s text and optional screenshot or video to Gemini{" "}
+                {via()}. Only use files you have permission to share.{" "}
                 {hosted
                   ? "Up to 100 MB. Videos over 2.85 MB use sampled frames and up to 80 seconds of audio."
                   : "Up to 12 MB."}

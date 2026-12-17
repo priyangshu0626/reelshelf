@@ -27,22 +27,32 @@ export async function requestAI(
     },
   ];
   if (media) {
+    const files = Array.isArray(media) ? media : [media];
     if (
       task !== "analyze" ||
       records.length !== 1 ||
-      ![
-        "video/mp4",
-        "video/webm",
-        "video/quicktime",
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-      ].includes(media.mimeType) ||
-      typeof media.data !== "string" ||
-      media.data.length > 17000000
+      !files.length ||
+      files.length > 32 ||
+      files.some(
+        (m) =>
+          ![
+            "video/mp4",
+            "video/webm",
+            "video/quicktime",
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "audio/wav",
+          ].includes(m?.mimeType) ||
+          typeof m.data !== "string" ||
+          !m.data.length ||
+          /[^A-Za-z0-9+/=]/.test(m.data),
+      ) ||
+      files.reduce((sum, m) => sum + m.data.length, 0) > 17000000
     )
       throw Error("Unsupported media.");
-    parts.push({ inlineData: media });
+    for (const file of files)
+      parts.push({ inlineData: { data: file.data, mimeType: file.mimeType } });
   }
   const response = await send(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -50,6 +60,9 @@ export async function requestAI(
       ":generateContent",
     {
       method: "POST",
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
       headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts }],
@@ -62,13 +75,20 @@ export async function requestAI(
     throw Error(
       "Gemini returned " +
         response.status +
-        ". Check the server key, model and usage limits.",
+        ". Check your key, model access and usage limits.",
     );
   const data = await response.json();
-  return JSON.parse(
+  const out = JSON.parse(
     data.candidates[0].content.parts
       .filter((p) => !p.thought)
       .map((p) => p.text)
       .join(""),
   );
+  if (
+    task === "ask"
+      ? typeof out?.answer !== "string"
+      : !Array.isArray(out?.items)
+  )
+    throw Error("Incomplete Gemini answer. Please retry.");
+  return out;
 }

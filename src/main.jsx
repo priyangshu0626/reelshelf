@@ -45,6 +45,7 @@ import {
   icon,
   AIHelp,
   GeminiTest,
+  GeminiConnection,
 } from "./controls.jsx";
 import "./style.css";
 import { identity, hostedCall } from "./device.js";
@@ -115,7 +116,10 @@ function App() {
     [nav, go] = useState("All saves"),
     [kind, type] = useState("All formats"),
     [limit, more] = useState(48),
-    [enabled, enable] = useState(false),
+    [service, enable] = useState(false),
+    [personal, setPersonal] = useState(false),
+    [noCredits, setNoCredits] = useState(false),
+    enabled = service || personal,
     [selection, pick] = useState(null);
   const search = useRef(),
     db = useRef(),
@@ -143,7 +147,10 @@ function App() {
         .catch(() => {});
     if (location.protocol === "https:")
       hostedCall({ task: "status" })
-        .then((r) => enable(r.ai === true))
+        .then((r) => {
+          enable(r.ai === true);
+          setNoCredits(r.credits === false);
+        })
         .catch(() => {});
     function key(e) {
       if (
@@ -447,13 +454,13 @@ function App() {
                     </button>
                   )}
                   <div className="tools">
-                    {enabled && (
+                    {(enabled || location.protocol === "https:") && (
                       <button
                         className="askbtn analyze"
-                        onClick={() => modal("analyze")}
+                        onClick={() => modal(enabled ? "analyze" : "settings")}
                       >
                         <Sparkles />
-                        Analyze
+                        {enabled ? "Analyze" : "Connect Gemini"}
                       </button>
                     )}
                     <div className="sort">
@@ -881,6 +888,15 @@ function App() {
       )}
       {dialog === "settings" && (
         <Modal title="Settings" close={close}>
+          {location.protocol === "https:" && (
+            <GeminiConnection
+              active={personal}
+              change={setPersonal}
+              noCredits={noCredits}
+              hostedReady={service}
+            />
+          )}
+          {enabled && <GeminiTest />}
           <h3>Library data</h3>
           <p>
             Saved on this browser and device only. Clearing browser data or
@@ -910,7 +926,7 @@ function App() {
               <code>{deviceId}</code>
             </details>
           )}
-          <h3>Content analysis</h3> {enabled && <GeminiTest />}
+          <h3>Content analysis</h3>
           <p>
             ReelShelf checks available text for links, labeled movie titles and
             topics. Verify matches before using them. No videos are fetched
