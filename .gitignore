@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env*
+.DS_Store
+*.zip
+*.log
+test-results/
+saved*.json
+saved*.html
+ReelShelf-*.json
+.vercel/

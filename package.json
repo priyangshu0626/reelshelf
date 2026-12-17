@@ -1,0 +1,28 @@
+{
+  "name": "reelshelf",
+  "version": "1.0.0",
+  "description": "A private, searchable library for your Instagram saves",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node build.js",
+    "start": "npm run build && node --env-file-if-exists=.env server.js",
+    "smoke": "node test/smoke.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
+    "fflate": "^0.8.4",
+    "idb-keyval": "^6.3.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3"
+  }
+}
