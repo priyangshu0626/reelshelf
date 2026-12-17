@@ -1,3 +1,7 @@
+import { hostedCall } from "./device.js";
+import { prepareMedia } from "./media.js";
+import { ranked } from "./library.js";
+const hosted = location.protocol === "https:";
 import { useState, useRef, useEffect } from "react";
 import {
   X,
@@ -323,6 +327,9 @@ export function Import({ close, commit, current, guide = false }) {
 function payload(r, i, compact = false) {
   return {
     ref: i + 1,
+    savedOn: r.date ? new Date(r.date).toISOString().slice(0, 10) : "",
+    favorite: !!r.star,
+    source: r.source || "Caption only",
     title: r.title?.slice(0, 160),
     author: r.author?.slice(0, 60),
     caption: r.caption?.slice(0, compact ? 920 : 6000),
@@ -336,6 +343,13 @@ function payload(r, i, compact = false) {
   };
 }
 async function ai(task, rows, question, media) {
+  if (hosted)
+    return hostedCall({
+      task,
+      records: rows.map((r, i) => payload(r, i, task === "ask")),
+      question,
+      media,
+    });
   const resp = await fetch("/api/ai", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -359,42 +373,137 @@ function suggestion(row, s) {
 export function AIHelp() {
   return (
     <details>
-      <summary>How to enable optional AI</summary>
+      <summary>Gemini access</summary>
       <p>
-        Run the repository locally with a Gemini API key in the server’s .env
-        file. See the README for setup. AI can review captions, screenshots or
-        video files, and answer longer questions. Selected content goes to
-        Google only when you request AI. Usage charges may apply.
+        Hosted Gemini is restricted to authorized devices. You can also run the
+        repository locally with a Gemini API key in the server’s .env file. See
+        the README for setup. AI can review captions, screenshots or video
+        files, and answer longer questions. Selected content goes to Google only
+        when you request AI. Usage charges may apply.
       </p>
     </details>
   );
 }
+export function GeminiTest() {
+  const [state, status] = useState("");
+  async function run(file) {
+    status("Testing…");
+    try {
+      if (file) {
+        const { media } = await prepareMedia(file, hosted);
+        const out = await ai(
+          "analyze",
+          [{ folders: [], source: "Video" }],
+          null,
+          media,
+        );
+        status("Gemini video · " + out.items[0].summary);
+      } else {
+        const out = await ai(
+          "ask",
+          [
+            {
+              folders: ["Sample"],
+              caption: "The featured website is example.org.",
+            },
+          ],
+          "What website is mentioned?",
+        );
+        status("Gemini · " + out.answer);
+      }
+    } catch (e) {
+      status(e.message);
+    }
+  }
+  return (
+    <details>
+      <summary>Test Gemini</summary>
+      <p>
+        This sends a sample question or a video you choose to Gemini via Vercel.
+        No library data is included.
+      </p>
+      <button
+        className="outline"
+        disabled={state === "Testing…"}
+        onClick={() => run()}
+      >
+        Test sample question
+      </button>
+      <label>
+        Test a video
+        <input
+          type="file"
+          accept="video/*"
+          disabled={state === "Testing…"}
+          onChange={(e) => {
+            if (e.target.files[0]) run(e.target.files[0]);
+          }}
+        />
+      </label>
+      <p role="status">{state}</p>
+    </details>
+  );
+}
 export function Analyze({ rows, close, apply }) {
-  const [busy, working] = useState(false),
+  const [files, select] = useState([]),
+    [busy, working] = useState(false),
     [err, error] = useState(""),
-    [changes, set] = useState([]),
-    [progress, step] = useState(0);
-  const stopped = useRef(false);
+    [progress, step] = useState(0),
+    [done, finish] = useState(false);
+  const stop = useRef(false),
+    initial = useRef(rows);
+  const byId = new Map(
+    files.map((f) => [f.name.replace(/\.[^.]+$/, "").replace(/^ig_/, ""), f]),
+  );
+  const queue = initial.current.filter((r) =>
+    files.length ? byId.has(r.id) : !r.source && (r.caption || r.notes),
+  );
   useEffect(
     () => () => {
-      stopped.current = true;
+      stop.current = true;
     },
     [],
   );
   async function run() {
     working(true);
     error("");
+    stop.current = false;
+    let completed = progress;
     try {
-      for (let i = 0; i < rows.length && !stopped.current; i += 15) {
-        const batch = rows.slice(i, i + 15);
-        const data = await ai("analyze", batch);
-        const results = batch.map((r, j) => {
-          const s = data.items.find((x) => x.ref === j + 1);
-          return s ? suggestion(r, s) : r;
+      while (completed < queue.length && !stop.current) {
+        const batch = queue.slice(
+          completed,
+          completed + (files.length ? 1 : 12),
+        );
+        const clip = files.length
+          ? await prepareMedia(byId.get(batch[0].id), hosted)
+          : null;
+        if (stop.current) break;
+        const out = await ai(
+          "analyze",
+          batch.map((r) => ({ ...r, source: clip?.source || "Caption" })),
+          null,
+          clip?.media,
+        );
+        const updated = batch.map((r, j) => {
+          const details = out.items.find((x) => Number(x.ref) === j + 1);
+          if (!details)
+            throw Error("Incomplete Gemini result. Retry this batch.");
+          const next = suggestion(r, details);
+          if (clip && r.source === "Caption" && details.summary)
+            next.summary = clean(details.summary);
+          return {
+            ...next,
+            source: clip?.source || "Caption",
+            ...(clip ? { thumbnail: clip.thumbnail } : {}),
+          };
         });
-        set((a) => [...a, ...results]);
-        step(i + batch.length);
+        if (stop.current) break;
+        apply(updated, false);
+        completed += updated.length;
+        step(completed);
       }
+      if (completed === queue.length) finish(true);
     } catch (e) {
       error(e.message);
     } finally {
@@ -402,45 +511,68 @@ export function Analyze({ rows, close, apply }) {
     }
   }
   return (
-    <Modal title="Analyze captions" close={close}>
+    <Modal title="Analyze your saves" close={close}>
       <p>
-        Send text, notes, creator names and collections for {rows.length}{" "}
-        filtered saves with captions or notes to Google Gemini. Existing fields
-        are kept. Usage charges may apply.
+        Gemini can read captions and identify websites and movie titles. Your
+        Instagram folders stay unchanged.
       </p>
-      {progress > 0 && (
+      <div className="panel">
+        <b>
+          {files.length ? "Matched videos" : "Unanalyzed captions"} ·{" "}
+          {queue.length}
+        </b>
         <p>
-          {progress} of {rows.length} processed
+          {files.length
+            ? files.length - queue.length + " unmatched files will be skipped."
+            : "Only the filtered saves with text are included. To analyze video content, select clips below."}
         </p>
-      )}
-      {err && <p role="alert">{err}</p>}
-      <div className="results">
-        {changes.map((r) => (
-          <div key={r.id}>
-            <b>{enrich(r).heading}</b>
-            <p>
-              {r.summary} {r.movies} {r.sites}
-            </p>
-          </div>
-        ))}
+        <label>
+          Optional videos named by Instagram ID
+          <input
+            disabled={busy || progress > 0}
+            type="file"
+            multiple
+            accept="video/mp4,video/webm,video/quicktime"
+            onChange={(e) => select([...e.target.files])}
+          />
+        </label>
+        <small>
+          For instagram.com/reel/ABC123/ use ABC123.mp4. Up to{" "}
+          {hosted ? 100 : 12} MB each. Larger hosted clips use sampled frames
+          and up to 80 seconds of audio.
+        </small>
       </div>
+      <p>
+        Starting sends matching text, creator names, notes, folders and any
+        matched files to Gemini {hosted ? "via Vercel" : ""}. Usage charges may
+        apply. Results save automatically after each batch.
+      </p>
+      {busy || progress > 0 ? (
+        <>
+          <progress max={queue.length || 1} value={progress} />
+          <p>
+            {progress} of {queue.length} saved.{" "}
+            {busy ? "Keep this tab open." : ""}
+          </p>
+        </>
+      ) : null}
+      {err && <p role="alert">{err}</p>}
       <div className="actions">
+        <button onClick={close}>{done ? "Done" : "Close"}</button>
         {busy ? (
           <button
             onClick={() => {
-              stopped.current = true;
+              stop.current = true;
             }}
           >
-            Stop after batch
-          </button>
-        ) : changes.length ? (
-          <button className="primary" onClick={() => apply(changes)}>
-            Save results
+            Stop
           </button>
         ) : (
-          <button className="primary" disabled={!rows.length} onClick={run}>
-            Send to Gemini
-          </button>
+          !done && (
+            <button disabled={!queue.length} className="primary" onClick={run}>
+              {progress ? "Resume" : "Start analysis"}
+            </button>
+          )
         )}
       </div>
     </Modal>
@@ -460,10 +592,7 @@ export function Ask({ rows, close, open, enabled }) {
     working(true);
     error("");
     try {
-      const candidates = unique([...answer(rows, q).matches, ...rows]).slice(
-        0,
-        100,
-      );
+      const candidates = ranked(rows, q).slice(0, 75);
       const data = await ai("ask", candidates, q);
       set({
         summary: clean(data.answer),
@@ -488,7 +617,8 @@ export function Ask({ rows, close, open, enabled }) {
         className="ask"
         onSubmit={(e) => {
           e.preventDefault();
-          set(answer(rows, q));
+          if (enabled) askAI();
+          else set(answer(rows, q));
         }}
       >
         <input
@@ -502,7 +632,7 @@ export function Ask({ rows, close, open, enabled }) {
             error("");
           }}
         />
-        <button className="primary" aria-label="Search library">
+        <button disabled={busy} className="primary" aria-label="Search library">
           <ArrowRight />
         </button>
       </form>
@@ -533,8 +663,9 @@ export function Ask({ rows, close, open, enabled }) {
             {busy ? "Asking…" : "Ask Gemini"}
           </button>
           <p className="muted">
-            Sends your question and text from up to 100 saves, starting with
-            keyword matches, to Google.
+            Searches the entire library locally, then sends your question and
+            text from up to 75 relevant saves to Gemini{" "}
+            {hosted ? "via Vercel" : ""}. Answers can miss details.
           </p>
         </>
       ) : (
@@ -556,7 +687,9 @@ export function Ask({ rows, close, open, enabled }) {
                 <span>
                   {r.reference ? "[" + r.reference + "] " : ""}
                   {r.heading}
-                  <small>{r.films.join(" · ") || r.topic}</small>
+                  <small>
+                    {r.films.join(" · ") || r.folders.join(" · ") || r.author}
+                  </small>
                 </span>
                 <ChevronRight />
               </button>
@@ -571,17 +704,8 @@ export function Cover({ r }) {
   const Icon = icon(r.topic);
   return (
     <div className={"cover c" + categories.indexOf(r.topic)}>
-      {r.ix != null ? (
-        <div
-          className="photo"
-          style={{
-            backgroundPosition:
-              ((r.ix % 4) * 100) / 3 +
-              "% " +
-              (Math.floor(r.ix / 4) * 100) / 3 +
-              "%",
-          }}
-        />
+      {r.thumbnail ? (
+        <img src={r.thumbnail} alt="" className="thumb" />
       ) : (
         <div
           className="pattern"
@@ -596,7 +720,7 @@ export function Cover({ r }) {
           <b>
             {r.films[0] ||
               r.links[0]?.split("/")[2] ||
-              r.folders[0] ||
+              (r.author ? "@" + r.author : r.folders[0]) ||
               (r.author ? "@" + r.author : r.topic)}
           </b>
         </div>
@@ -610,6 +734,7 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
     [busy, working] = useState(false),
     [err, error] = useState(""),
     [media, attach] = useState(),
+    [preview, showPreview] = useState(false),
     [folder, name] = useState("");
   const r = enrich(draft);
   const field = (k, l, area = false) => {
@@ -629,20 +754,21 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
     working(true);
     error("");
     try {
-      let data;
-      if (media) {
-        if (media.size > 12 * 1024 * 1024)
-          throw Error("Choose a file under 12 MB.");
-        const content = await new Promise((resolve, reject) => {
-          const rd = new FileReader();
-          rd.onload = () => resolve(rd.result.split(",")[1]);
-          rd.onerror = reject;
-          rd.readAsDataURL(media);
-        });
-        data = { mimeType: media.type, data: content };
-      }
-      const out = await ai("analyze", [draft], null, data);
-      set(suggestion(draft, out.items[0]));
+      const clip = media ? await prepareMedia(media, hosted) : null;
+      const out = await ai(
+        "analyze",
+        [{ ...draft, source: clip?.source || "Caption" }],
+        null,
+        clip?.media,
+      );
+      const next = suggestion(draft, out.items[0]);
+      if (clip && draft.source === "Caption" && out.items[0].summary)
+        next.summary = clean(out.items[0].summary);
+      set({
+        ...next,
+        source: clip?.source || "Caption",
+        ...(clip ? { thumbnail: clip.thumbnail } : {}),
+      });
       editing(true);
     } catch (e) {
       error(e.message);
@@ -667,11 +793,35 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
               <button onClick={() => editing(true)}>Edit details</button>
             </div>
           )}
-          <Cover r={r} />
+          {preview ? (
+            <iframe
+              title="Instagram preview"
+              src={r.url + "embed/"}
+              referrerPolicy="no-referrer"
+              allow="fullscreen"
+              className="instaFrame"
+            />
+          ) : (
+            <Cover r={r} />
+          )}
+          {r.url && (
+            <div className="actions previewLinks">
+              <button onClick={() => showPreview(!preview)}>
+                {preview ? "Hide preview" : "Load Instagram preview"}
+              </button>
+              {enabled && (
+                <button className="askbtn" onClick={() => editing(true)}>
+                  <Sparkles />
+                  Analyze video
+                </button>
+              )}
+            </div>
+          )}
+          {r.source && <p className="muted">Gemini · {r.source}</p>}
           <h2 className="detailTitle">{r.heading}</h2>
           <p>
             {r.author ? "@" + r.author + " · " : ""}
-            {r.topic} {r.folders.map((f) => " / " + f)}{" "}
+            {r.folders.join(" · ")}{" "}
             {r.date ? " · " + new Date(r.date).toLocaleDateString() : ""}
           </p>
           {r.summary && <p>{r.summary}</p>}
@@ -742,15 +892,16 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
             });
           }}
         >
-          {field("title", "Title")}
-          {field("author", "Creator")}
-          {field("caption", "Caption or transcript", true)}
           {enabled ? (
             <div className="panel">
               <b>Analyze with Gemini</b>
               <p>
-                Send this save’s text and optional screenshot or video to
-                Google. Use files you have permission to share, up to 12 MB.
+                Send this save’s text and optional screenshot or video to Google{" "}
+                {hosted ? "via Vercel" : ""}. Only use files you have permission
+                to share.{" "}
+                {hosted
+                  ? "Up to 100 MB. Videos over 2.85 MB use sampled frames and up to 80 seconds of audio."
+                  : "Up to 12 MB."}
                 Check the suggestions before saving.
               </p>
               <input
@@ -771,21 +922,13 @@ export function Detail({ row, folders, close, save, remove, enabled }) {
           ) : (
             <AIHelp />
           )}
+          {draft.source && (
+            <p>Gemini · {draft.source}. Review the result and save below.</p>
+          )}
+          {field("title", "Title")}
+          {field("author", "Creator")}
+          {field("caption", "Caption or transcript", true)}
           {field("summary", "Summary", true)}
-          <label>
-            Category
-            <select
-              value={draft.category || ""}
-              onChange={(e) => set({ ...draft, category: e.target.value })}
-            >
-              <option value="">
-                Auto · {enrich({ ...draft, category: "" }).topic}
-              </option>
-              {categories.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-          </label>
           {field("movies", "Movie or series titles (separate with semicolons)")}
           {field("sites", "Additional website URLs")}
           {field("notes", "Notes", true)}

@@ -262,133 +262,6 @@ export function answer(rows, q) {
       : " No titles were clearly labeled. Check the matching captions.";
   return { summary, matches, sites };
 }
-export const demo = [
-  [
-    "A weekend on the Amalfi Coast",
-    "via.lucia",
-    "Travel",
-    "Dream trips",
-    "A two-day itinerary through Positano, Amalfi and Ravello, Italy. Take the ferry between towns and visit the lemon groves.",
-  ],
-  [
-    "3 free websites for designers",
-    "pixelbrief",
-    "Websites",
-    "Creative tools",
-    "Find color palettes on coolors.co, free fonts at fonts.google.com and illustrations at undraw.co.",
-  ],
-  [
-    "Sci-fi movies worth watching",
-    "framebyframe",
-    "Movies & TV",
-    "Watchlist",
-    "A movie night for fans of space exploration.\nMovie: Interstellar\nFilm: The Martian\nMovie: Arrival",
-  ],
-  [
-    "Creamy tomato rigatoni",
-    "pastaclub",
-    "Food",
-    "Recipes",
-    "Dinner in 20 minutes. Toast garlic in olive oil, stir in tomato paste and cream, then toss with rigatoni, basil and Parmesan.",
-  ],
-  [
-    "Neon nights in Tokyo",
-    "lensnotes",
-    "Design",
-    "Inspiration",
-    "Street photography in Tokyo, Japan. Use wet pavement to catch reflections and lower exposure to preserve the neon signs.",
-  ],
-  [
-    "Iced matcha at home",
-    "dailywhisk",
-    "Food",
-    "Recipes",
-    "Sift matcha, whisk with warm water and pour over ice and oat milk.",
-  ],
-  [
-    "A train trip through the Alps",
-    "slowroutes",
-    "Travel",
-    "Dream trips",
-    "Travel by train from Interlaken to Lauterbrunnen, Switzerland. Plan rail connections at sbb.ch.",
-  ],
-  [
-    "How to compare headphones",
-    "techminute",
-    "Tech",
-    "Creative tools",
-    "Check noise cancellation, battery life and comfort. Compare listening measurements at rtings.com.",
-  ],
-  [
-    "Road movies for a quiet evening",
-    "cutscene",
-    "Movies & TV",
-    "Watchlist",
-    "Movie: Paris, Texas\nMovie: The Straight Story",
-  ],
-  [
-    "A simpler weekly reset",
-    "deskdiary",
-    "Learning",
-    "Inspiration",
-    "Write down three priorities for next week. Block time on your calendar and review last week’s notes.",
-  ],
-  [
-    "Salmon sushi rolls",
-    "riceandroll",
-    "Food",
-    "Recipes",
-    "A homemade sushi recipe with seasoned rice, cooked salmon, cucumber and avocado.",
-  ],
-  [
-    "Dumbbell basics",
-    "formfirst",
-    "Fitness",
-    "Training",
-    "A beginner gym workout with rows, curls and presses.",
-  ],
-  [
-    "Bali beyond the beaches",
-    "slowroutes",
-    "Travel",
-    "Dream trips",
-    "Visit the rice terraces of Ubud at sunrise, then explore the morning market.",
-  ],
-  [
-    "Warm minimalist interiors",
-    "softspaces",
-    "Design",
-    "Inspiration",
-    "Use linen, oak and indirect lighting to soften a neutral living room.",
-  ],
-  [
-    "Film camera buying guide",
-    "lensnotes",
-    "Tech",
-    "Creative tools",
-    "Check the light seals and shutter. Look up vintage cameras at camera-wiki.org.",
-  ],
-  [
-    "Aerial views of the coast",
-    "oceanview",
-    "Travel",
-    "Dream trips",
-    "A quiet beach walk on the coast of Portugal.",
-  ],
-].map(([title, author, category, folder, caption], ix) => ({
-  id: "sample" + ix,
-  ix,
-  title,
-  author,
-  category,
-  caption,
-  folders: [folder],
-  star: [1, 4, 8, 12].includes(ix),
-  date: Date.now() - (ix * 1.8 + 1) * 86400000,
-  kind: "reel",
-  url: "",
-}));
-
 export function sortSaves(list, sort) {
   const byName = (a, b) =>
     a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
@@ -400,6 +273,8 @@ export function sortSaves(list, sort) {
       return (
         byName(a.folders[0] || "~", b.folders[0] || "~") || b.date - a.date
       );
+    if (sort === "Format")
+      return a.kind.localeCompare(b.kind) || b.date - a.date;
     if (sort === "Topic") return byName(a.topic, b.topic) || b.date - a.date;
     if (sort === "Most links")
       return b.links.length - a.links.length || b.date - a.date;
@@ -408,4 +283,30 @@ export function sortSaves(list, sort) {
     if (!a.date || !b.date) return Number(!!b.date) - Number(!!a.date);
     return sort === "Oldest" ? a.date - b.date : b.date - a.date;
   });
+}
+
+// Rank across the whole local index before sharing a short list with Gemini.
+export function ranked(rows, q) {
+  const words = unique(
+    normalize(q)
+      .split(" ")
+      .filter((w) => w.length > 1 && !stop.has(w))
+      .map((w) => alias[w] || w),
+  );
+  const docs = rows.map((r) => ({
+    r,
+    title: normalize(
+      [r.title, r.heading, r.author, ...r.folders, ...r.films].join(" "),
+    ),
+    score: 0,
+  }));
+  for (const word of words) {
+    const hits = docs.filter((d) => d.r.search.includes(word));
+    const weight = 1 + Math.log((1 + rows.length) / (1 + hits.length));
+    for (const d of hits) d.score += weight * (d.title.includes(word) ? 2 : 1);
+  }
+  const hits = docs.filter((d) => d.score > 0);
+  return (hits.length ? hits : docs)
+    .sort((a, b) => b.score - a.score || b.r.date - a.r.date)
+    .map((d) => d.r);
 }

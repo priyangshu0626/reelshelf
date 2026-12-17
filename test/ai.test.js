@@ -57,3 +57,27 @@ test("optional media is passed inline only on single-record analysis", async () 
     /Invalid input size/,
   );
 });
+test("hosted analysis verifies the signature, time and exact request body", async () => {
+  const { validDevice } = await import("../api/ai.js");
+  const { generateKeyPairSync, createHash, sign } = await import("node:crypto");
+  const { publicKey, privateKey } = generateKeyPairSync("ec", {
+    namedCurve: "prime256v1",
+  });
+  const pub = publicKey.export({ type: "spki", format: "der" });
+  const id = createHash("sha256").update(pub).digest("base64");
+  const body = JSON.stringify({ task: "status" });
+  const at = String(Date.now());
+  const sig = sign("sha256", Buffer.from(at + "." + body), {
+    key: privateKey,
+    dsaEncoding: "ieee-p1363",
+  });
+  const headers = {
+    "x-shelf-public": pub.toString("base64"),
+    "x-shelf-signature": sig.toString("base64"),
+    "x-shelf-time": at,
+  };
+  assert.equal(validDevice(headers, body, id), true);
+  assert.equal(validDevice(headers, body + " ", id), false);
+  assert.equal(validDevice(headers, body, "wrong"), false);
+  assert.equal(validDevice({}, body, id), false);
+});

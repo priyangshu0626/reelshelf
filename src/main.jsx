@@ -32,14 +32,7 @@ import {
   Square,
   Image as Photo,
 } from "lucide-react";
-import {
-  demo,
-  enrich,
-  categories,
-  find,
-  unique,
-  sortSaves,
-} from "./library.js";
+import { enrich, categories, find, unique, sortSaves } from "./library.js";
 import { reconcile } from "./import.js";
 import {
   Guide,
@@ -51,9 +44,10 @@ import {
   Cover,
   icon,
   AIHelp,
+  GeminiTest,
 } from "./controls.jsx";
 import "./style.css";
-import { identity } from "./device.js";
+import { identity, hostedCall } from "./device.js";
 const colors = [
   "#8771e8",
   "#eb9b41",
@@ -63,7 +57,7 @@ const colors = [
   "#c58f60",
 ];
 const empty = { items: [], folders: [] };
-const sample = { items: demo, folders: unique(demo.flatMap((r) => r.folders)) };
+
 function backup(library) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
@@ -119,7 +113,6 @@ function App() {
     [sort, order] = useState("Newest"),
     [q, query] = useState(""),
     [nav, go] = useState("All saves"),
-    [topic, choose] = useState("All"),
     [kind, type] = useState("All formats"),
     [limit, more] = useState(48),
     [enabled, enable] = useState(false),
@@ -131,12 +124,12 @@ function App() {
     async function init() {
       try {
         db.current = createStore("reelshelf-v1", "library");
-        update((await get("data", db.current)) || { sample, real: null });
+        update({ real: (await get("data", db.current))?.real || null });
       } catch {
         error(
           "Storage unavailable. Changes are temporary. Download a backup before closing.",
         );
-        update({ sample, real: null });
+        update({ real: null });
       }
     }
     init();
@@ -146,6 +139,10 @@ function App() {
     )
       fetch("/api/status")
         .then((r) => r.json())
+        .then((r) => enable(r.ai === true))
+        .catch(() => {});
+    if (location.protocol === "https:")
+      hostedCall({ task: "status" })
         .then((r) => enable(r.ai === true))
         .catch(() => {});
     function key(e) {
@@ -173,9 +170,11 @@ function App() {
     more(48);
     pick(startPicking.current ? [] : null);
     startPicking.current = false;
-  }, [q, topic, nav, kind]);
-  const isDemo = !data?.real;
-  const lib = data?.real || data?.sample || empty;
+  }, [q, nav, kind]);
+  const blank = !data?.real?.items?.length;
+  const lib = data?.real || empty;
+  const latest = useRef(lib);
+  latest.current = lib;
   const rows = useMemo(() => lib.items.map(enrich), [lib]);
   const folders = useMemo(
     () => unique([...lib.folders, ...rows.flatMap((r) => r.folders)]),
@@ -190,18 +189,16 @@ function App() {
           ? r.star
           : nav === "Needs details"
             ? r.missing
-            : nav === "Unsorted"
+            : nav === "Unfiled"
               ? !r.folders.length
               : true,
     );
-    if (topic !== "All")
-      values = values.filter((r) => r.topics.includes(topic));
     if (kind !== "All formats")
       values = values.filter((r) =>
         kind === "Reel links" ? r.kind === "reel" : r.kind !== "reel",
       );
     return sortSaves(find(values, q), sort);
-  }, [rows, q, nav, sort, topic, kind]);
+  }, [rows, q, nav, sort, kind]);
   if (!data) return <p>Opening ReelShelf…</p>;
   function write(next) {
     update(next);
@@ -213,14 +210,14 @@ function App() {
       );
   }
   function change(items, folders = lib.folders) {
-    write({ ...data, [isDemo ? "sample" : "real"]: { items, folders } });
+    write({ ...data, real: { items, folders } });
   }
   function visit(page) {
     window.scrollTo(0, 0);
     go(page);
     toggle(false);
     query("");
-    choose("All");
+
     type("All formats");
     pick(null);
   }
@@ -241,11 +238,13 @@ function App() {
     visit("All saves");
     notify("Library updated · " + items.length + " saves");
   }
-  function replace(records) {
+  function replace(records, finish = true) {
     const map = new Map(records.map((r) => [r.id, r]));
-    change(lib.items.map((r) => map.get(r.id) || r));
-    close();
-    notify("Changes saved");
+    change(latest.current.items.map((r) => map.get(r.id) || r));
+    if (finish) {
+      close();
+      notify("Changes saved");
+    }
   }
   function favorite(r) {
     change(lib.items.map((v) => (r.id === v.id ? { ...v, star: !v.star } : v)));
@@ -257,7 +256,7 @@ function App() {
     ["All saves", Bookmark, rows.length],
     ["Favorites", Heart, rows.filter((r) => r.star).length],
     ["Needs details", Inbox, rows.filter((r) => r.missing).length],
-    ["Unsorted", Folder, rows.filter((r) => !r.folders.length).length],
+    ["Unfiled", Folder, rows.filter((r) => !r.folders.length).length],
   ];
   function navButton(label, Icon, count, color) {
     const key = color ? "folder:" + label : label;
@@ -311,41 +310,34 @@ function App() {
         <Logo />
         <div className="scroll">
           <h4>Library</h4>
-          {buttons.map((a) => navButton(...a))}
-          <h4>
-            Collections
-            <button aria-label="New collection" onClick={() => modal("folder")}>
-              <Plus />
-            </button>
-          </h4>
-          {folders.map((f, i) =>
-            navButton(f, Folder, counts.get(f) || 0, colors[i % colors.length]),
-          )}
-          {!folders.length && (
-            <button className="nav" onClick={() => modal("folder")}>
-              <FolderPlus />
-              New collection
-            </button>
+          {(blank ? buttons.slice(0, 1) : buttons).map((a) => navButton(...a))}
+          {!blank && (
+            <>
+              <h4>
+                Collections
+                <button
+                  aria-label="New collection"
+                  onClick={() => modal("folder")}
+                >
+                  <Plus />
+                </button>
+              </h4>
+              {folders.map((f, i) =>
+                navButton(
+                  f,
+                  Folder,
+                  counts.get(f) || 0,
+                  colors[i % colors.length],
+                ),
+              )}
+            </>
           )}
         </div>
         <div className="foot">
-          {isDemo ? (
-            <div className="demo">
-              <b>
-                <Library />
-                Demo library
-              </b>
-              <p>Try the sample saves or import your own.</p>
-              <button onClick={() => modal("guide")}>
-                Get Instagram ZIP <ArrowUpRight />
-              </button>
-            </div>
-          ) : (
-            <div className="local">
-              <LockKeyhole />
-              Stored in this browser
-            </div>
-          )}
+          <div className="local">
+            <LockKeyhole />
+            Stored in this browser
+          </div>
           <button className="nav" onClick={() => modal("help")}>
             <CircleHelp />
             Import guide
@@ -383,6 +375,7 @@ function App() {
             )}
           </div>
           <button
+            disabled={blank}
             className="askbtn"
             onClick={() => modal("ask")}
             aria-label="Ask library"
@@ -400,7 +393,7 @@ function App() {
           </button>
         </div>
         <div className="content">
-          {!isDemo &&
+          {!blank &&
             folders.includes("Owner") &&
             folders.includes("Media") &&
             rows.some((r) => !r.date) && (
@@ -414,254 +407,305 @@ function App() {
                 </button>
               </div>
             )}
-          {isDemo && (
-            <button className="mobile demoLabel" onClick={() => modal("guide")}>
-              Demo library · Import your saves <ArrowUpRight />
-            </button>
-          )}
           {err && <p role="alert">{err}</p>}
-          <div className="sticky">
-            <div className="title">
-              <h1>
-                {folder || nav}
-                <small>{filtered.length}</small>
-              </h1>
-              {folder && (
-                <button
-                  className="square"
-                  onClick={() => modal("rename")}
-                  aria-label="Edit collection"
-                >
-                  <FolderPen />
-                </button>
-              )}
-              <div className="tools">
-                <div className="sort">
-                  <ArrowDownWideNarrow />
-                  <span>Sort by</span>
-                  {sort}
-                  <ChevronDown />
-                  <select
-                    aria-label="Sort by"
-                    value={sort}
-                    onChange={(e) => {
-                      order(e.target.value);
-                      window.scrollTo(0, 0);
-                    }}
-                  >
-                    {[
-                      "Newest",
-                      "Oldest",
-                      "A–Z",
-                      "Creator",
-                      "Collection",
-                      "Topic",
-                      "Most links",
-                      "Favorites first",
-                    ].map((o) => (
-                      <option key={o}>{o}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="switch">
-                  {[LayoutGrid, List].map((Icon, i) => (
-                    <button
-                      key={i}
-                      className={view === (i ? "list" : "grid") ? "chosen" : ""}
-                      aria-label={i ? "List view" : "Grid view"}
-                      onClick={() => mode(i ? "list" : "grid")}
-                    >
-                      <Icon />
-                    </button>
-                  ))}
-                </div>
+          {blank && (
+            <div className="welcome">
+              <div className="introIcon">
+                <Bookmark />
               </div>
-            </div>
-            <div className="filters">
-              <div className="chips">
-                {["All", ...categories].map((t) => {
-                  const Icon = icon(t);
-                  return (
-                    <button
-                      key={t}
-                      className={topic === t ? "chip current" : "chip"}
-                      onClick={() => choose(t)}
-                    >
-                      {t !== "All" && <Icon />}
-                      {t}
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                className={
-                  "chip filter " + (kind !== "All formats" ? "current" : "")
-                }
-                onClick={() => modal("filters")}
-                aria-label="Filters and actions"
-              >
-                <SlidersHorizontal />
-                <span>Filters</span>
+              <h1>Your library is empty</h1>
+              <p>
+                Import your Instagram ZIP or select <b>saved_posts.html</b> and{" "}
+                <b>saved_collections.html</b> together. Your folders will appear
+                here exactly as you named them on Instagram.
+              </p>
+              <button className="primary" onClick={() => modal("import")}>
+                <Upload />
+                Choose Instagram files
               </button>
-            </div>
-          </div>
-          {selection && (
-            <div className="bulk">
-              <button
-                onClick={() =>
-                  pick(
-                    selection.length === filtered.length
-                      ? []
-                      : filtered.map((r) => r.id),
-                  )
-                }
-              >
-                {selection.length === filtered.length
-                  ? "Clear selection"
-                  : "Select all"}
+              <button className="guideBtn" onClick={() => modal("help")}>
+                How to get your export <ChevronRight />
               </button>
-              <button
-                disabled={!selection.length}
-                onClick={() => modal("folder")}
-              >
-                <FolderPlus />
-                Add {selection.length} to collection
-              </button>
-              <button onClick={() => pick(null)}>Cancel</button>
             </div>
           )}
-          {!filtered.length ? (
-            <div className="empty">
-              <Inbox />
-              <h2>
-                {q || topic !== "All" || kind !== "All formats"
-                  ? "No matching saves"
-                  : nav === "Needs details"
-                    ? "All caught up"
-                    : "No saves here yet"}
-              </h2>
-              <p>
-                {nav === "Needs details"
-                  ? "Saves without descriptive text appear here."
-                  : folder
-                    ? "Select saves in All saves to add them to this collection."
-                    : "Try another filter or import your Instagram saves."}
-              </p>
-              <button
-                className="outline"
-                onClick={() => {
-                  if (!rows.length) return modal("import");
-                  startPicking.current = !!folder;
-                  visit("All saves");
-                }}
-              >
-                {rows.length ? "View all saves" : "Import saves"}
-              </button>
-            </div>
-          ) : (
-            <div className={view + (isDemo ? "" : " imported")}>
-              {filtered.slice(0, limit).map((r) => {
-                const Icon = icon(r.topic);
-                const checked = selection?.includes(r.id);
-                return (
-                  <article key={r.id} className={checked ? "checked" : ""}>
+          {!blank && (
+            <>
+              {" "}
+              <div className="sticky">
+                <div className="title">
+                  <h1>
+                    {folder || nav}
+                    <small>{filtered.length}</small>
+                  </h1>
+                  {folder && (
                     <button
-                      className="hit"
-                      aria-label={(selection ? "Select " : "Open ") + r.heading}
-                      onClick={() =>
-                        selection
-                          ? pick(
-                              checked
-                                ? selection.filter((id) => id !== r.id)
-                                : [...selection, r.id],
-                            )
-                          : open(r)
-                      }
-                    />
-                    <div className="visual">
-                      <Cover r={r} />
-                      <span className="format">
-                        {r.kind === "reel" ? <Clapperboard /> : <Photo />}
-                        {r.kind === "reel" ? "Reel" : "Post"}
-                      </span>
-                    </div>
-                    <div className="info">
-                      <div className="meta">
-                        <span
-                          className={"badge c" + categories.indexOf(r.topic)}
-                        >
-                          <Icon />
-                          {r.topic}
-                        </span>
-                        <small>
-                          {r.date
-                            ? new Date(r.date).toLocaleDateString("en-US", {
-                                day: "numeric",
-                                month: "short",
-                                ...(new Date(r.date).getFullYear() !==
-                                new Date().getFullYear()
-                                  ? { year: "numeric" }
-                                  : {}),
-                              })
-                            : ""}
-                        </small>
-                      </div>
-                      <h3 title={r.heading}>{r.heading}</h3>
-                      {r.folders.length > 0 && r.url && (
-                        <div className="filed">
-                          <Folder /> {r.folders.join(" · ")}
-                        </div>
-                      )}
-                      <div className="author">
-                        {r.author
-                          ? "@" + r.author
-                          : r.missing
-                            ? "Needs details"
-                            : r.url}
-                        {r.links.length > 0 && (
-                          <span>
-                            {" "}
-                            · {r.links.length} link
-                            {r.links.length === 1 ? "" : "s"}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {r.url && !selection && (
-                      <a
-                        href={r.url}
-                        className="watch"
-                        aria-label={"Open original on Instagram · " + r.id}
-                        title="Open original on Instagram"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <ArrowUpRight />
-                      </a>
-                    )}
-                    {selection ? (
-                      <div className="heart">
-                        {checked ? <CheckSquare /> : <Square />}
-                      </div>
-                    ) : (
+                      className="square"
+                      onClick={() => modal("rename")}
+                      aria-label="Edit collection"
+                    >
+                      <FolderPen />
+                    </button>
+                  )}
+                  <div className="tools">
+                    {enabled && (
                       <button
-                        className={"heart " + (r.star ? "loved" : "")}
-                        aria-label={r.star ? "Remove favorite" : "Add favorite"}
-                        aria-pressed={r.star}
-                        onClick={() => favorite(r)}
+                        className="askbtn analyze"
+                        onClick={() => modal("analyze")}
                       >
-                        <Heart />
+                        <Sparkles />
+                        Analyze
                       </button>
                     )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-          {limit < filtered.length && (
-            <button className="outline next" onClick={() => more(limit + 48)}>
-              Show more
-            </button>
+                    <div className="sort">
+                      <ArrowDownWideNarrow />
+                      <span>Sort by</span>
+                      {sort}
+                      <ChevronDown />
+                      <select
+                        aria-label="Sort by"
+                        value={sort}
+                        onChange={(e) => {
+                          order(e.target.value);
+                          window.scrollTo(0, 0);
+                        }}
+                      >
+                        {[
+                          "Newest",
+                          "Oldest",
+                          "A–Z",
+                          "Creator",
+                          "Collection",
+                          "Format",
+                          "Most links",
+                          "Favorites first",
+                        ].map((o) => (
+                          <option key={o}>{o}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="switch">
+                      {[LayoutGrid, List].map((Icon, i) => (
+                        <button
+                          key={i}
+                          className={
+                            view === (i ? "list" : "grid") ? "chosen" : ""
+                          }
+                          aria-label={i ? "List view" : "Grid view"}
+                          onClick={() => mode(i ? "list" : "grid")}
+                        >
+                          <Icon />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="filters">
+                  <div className="chips">
+                    <button
+                      className={
+                        "chip " +
+                        (!folder && nav === "All saves" ? "current" : "")
+                      }
+                      onClick={() => visit("All saves")}
+                    >
+                      All
+                    </button>
+                    {folders.map((f) => (
+                      <button
+                        key={f}
+                        className={"chip " + (folder === f ? "current" : "")}
+                        onClick={() => visit("folder:" + f)}
+                      >
+                        <Folder />
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    className={
+                      "chip filter " + (kind !== "All formats" ? "current" : "")
+                    }
+                    onClick={() => modal("filters")}
+                    aria-label="Filters and actions"
+                  >
+                    <SlidersHorizontal />
+                    <span>Filters</span>
+                  </button>
+                </div>
+              </div>
+              {selection && (
+                <div className="bulk">
+                  <button
+                    onClick={() =>
+                      pick(
+                        selection.length === filtered.length
+                          ? []
+                          : filtered.map((r) => r.id),
+                      )
+                    }
+                  >
+                    {selection.length === filtered.length
+                      ? "Clear selection"
+                      : "Select all"}
+                  </button>
+                  <button
+                    disabled={!selection.length}
+                    onClick={() => modal("folder")}
+                  >
+                    <FolderPlus />
+                    Add {selection.length} to collection
+                  </button>
+                  <button onClick={() => pick(null)}>Cancel</button>
+                </div>
+              )}
+              {!filtered.length ? (
+                <div className="empty">
+                  <Inbox />
+                  <h2>
+                    {q || kind !== "All formats"
+                      ? "No matching saves"
+                      : nav === "Needs details"
+                        ? "All caught up"
+                        : "No saves here yet"}
+                  </h2>
+                  <p>
+                    {nav === "Needs details"
+                      ? "Saves without descriptive text appear here."
+                      : folder
+                        ? "Select saves in All saves to add them to this collection."
+                        : "Try another filter or import your Instagram saves."}
+                  </p>
+                  <button
+                    className="outline"
+                    onClick={() => {
+                      if (!rows.length) return modal("import");
+                      startPicking.current = !!folder;
+                      visit("All saves");
+                    }}
+                  >
+                    {rows.length ? "View all saves" : "Import saves"}
+                  </button>
+                </div>
+              ) : (
+                <div className={view + " imported"}>
+                  {filtered.slice(0, limit).map((r) => {
+                    const Icon = r.folders.length
+                      ? Folder
+                      : r.kind === "reel"
+                        ? Clapperboard
+                        : Photo;
+                    const checked = selection?.includes(r.id);
+                    return (
+                      <article key={r.id} className={checked ? "checked" : ""}>
+                        <button
+                          className="hit"
+                          aria-label={
+                            (selection ? "Select " : "Open ") + r.heading
+                          }
+                          onClick={() =>
+                            selection
+                              ? pick(
+                                  checked
+                                    ? selection.filter((id) => id !== r.id)
+                                    : [...selection, r.id],
+                                )
+                              : open(r)
+                          }
+                        />
+                        <div className="visual">
+                          <Cover r={r} />
+                          <span className="format">
+                            {r.kind === "reel" ? <Clapperboard /> : <Photo />}
+                            {r.kind === "reel" ? "Reel" : "Post"}
+                          </span>
+                        </div>
+                        <div className="info">
+                          <div className="meta">
+                            <span
+                              className={
+                                "badge c" + categories.indexOf(r.topic)
+                              }
+                            >
+                              <Icon />
+                              {r.folders[0] ||
+                                (r.kind === "reel" ? "Reel" : "Post")}
+                            </span>
+                            <small>
+                              {r.date
+                                ? new Date(r.date).toLocaleDateString("en-US", {
+                                    day: "numeric",
+                                    month: "short",
+                                    ...(new Date(r.date).getFullYear() !==
+                                    new Date().getFullYear()
+                                      ? { year: "numeric" }
+                                      : {}),
+                                  })
+                                : ""}
+                            </small>
+                          </div>
+                          <h3 title={r.heading}>{r.heading}</h3>
+                          {r.folders.length > 1 && r.url && (
+                            <div className="filed">
+                              <Folder /> {r.folders.slice(1).join(" · ")}
+                            </div>
+                          )}
+                          <div className="author">
+                            {r.author
+                              ? "@" + r.author
+                              : r.missing
+                                ? "Needs details"
+                                : r.url}
+                            {r.links.length > 0 && (
+                              <span>
+                                {" "}
+                                · {r.links.length} link
+                                {r.links.length === 1 ? "" : "s"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {r.url && !selection && (
+                          <a
+                            href={r.url}
+                            className="watch"
+                            aria-label={"Open original on Instagram · " + r.id}
+                            title="Open original on Instagram"
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <ArrowUpRight />
+                          </a>
+                        )}
+                        {selection ? (
+                          <div className="heart">
+                            {checked ? <CheckSquare /> : <Square />}
+                          </div>
+                        ) : (
+                          <button
+                            className={"heart " + (r.star ? "loved" : "")}
+                            aria-label={
+                              r.star ? "Remove favorite" : "Add favorite"
+                            }
+                            aria-pressed={r.star}
+                            onClick={() => favorite(r)}
+                          >
+                            <Heart />
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+              {limit < filtered.length && (
+                <button
+                  className="outline next"
+                  onClick={() => more(limit + 48)}
+                >
+                  Show more
+                </button>
+              )}
+            </>
           )}
         </div>
       </main>
@@ -696,20 +740,10 @@ function App() {
       )}
       {dialog === "analyze" && (
         <Analyze
-          rows={filtered
-            .filter((r) => r.caption || r.notes)
-            .map(
-              ({
-                heading,
-                topic,
-                topics,
-                search,
-                missing,
-                films,
-                links,
-                ...r
-              }) => r,
-            )}
+          rows={filtered.map(
+            ({ heading, topic, topics, search, missing, films, links, ...r }) =>
+              r,
+          )}
           close={close}
           apply={replace}
         />
@@ -717,10 +751,16 @@ function App() {
       {dialog === "filters" && (
         <Modal title="Filters & actions" close={close}>
           <label>
-            Topic
-            <select value={topic} onChange={(e) => choose(e.target.value)}>
-              {["All", ...categories].map((t) => (
-                <option key={t}>{t}</option>
+            Instagram collection
+            <select
+              value={folder}
+              onChange={(e) =>
+                visit(e.target.value ? "folder:" + e.target.value : "All saves")
+              }
+            >
+              <option value="">All saves</option>
+              {folders.map((f) => (
+                <option key={f}>{f}</option>
               ))}
             </select>
           </label>
@@ -758,7 +798,6 @@ function App() {
           <div className="actions">
             <button
               onClick={() => {
-                choose("All");
                 type("All formats");
                 query("");
               }}
@@ -848,18 +887,7 @@ function App() {
             changing the site address may make your library unavailable. Export
             a backup to move it to another device.
           </p>
-          {isDemo ? (
-            <button
-              className="outline"
-              onClick={() => {
-                write({ sample, real: null });
-                visit("All saves");
-                close();
-              }}
-            >
-              Reset demo library
-            </button>
-          ) : (
+          {!blank && (
             <button className="outline" onClick={() => backup(lib)}>
               <Download />
               Download backup
@@ -882,7 +910,7 @@ function App() {
               <code>{deviceId}</code>
             </details>
           )}
-          <h3>Content analysis</h3>
+          <h3>Content analysis</h3> {enabled && <GeminiTest />}
           <p>
             ReelShelf checks available text for links, labeled movie titles and
             topics. Verify matches before using them. No videos are fetched
@@ -890,23 +918,24 @@ function App() {
           </p>
           {enabled ? (
             <p>
-              Gemini is enabled. Use Filters to analyze captions or Edit details
-              to attach a video or screenshot.
+              Gemini is enabled. Use Analyze to process filtered captions or
+              matching videos. You can also attach one video or screenshot
+              inside a save.
             </p>
           ) : (
             <AIHelp />
           )}
-          {!isDemo && (
+          {!blank && (
             <div className="actions">
               <button
                 className="danger"
                 onClick={() => {
                   if (
                     confirm(
-                      "Delete your whole local library and return to the demo? Download a backup first. This cannot be undone.",
+                      "Delete your whole local library? Download a backup first. This cannot be undone.",
                     )
                   ) {
-                    write({ sample, real: null });
+                    write({ real: null });
                     visit("All saves");
                     close();
                   }

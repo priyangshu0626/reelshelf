@@ -35,3 +35,20 @@ export async function identity() {
     })();
   return device;
 }
+
+export async function hostedCall(input) {
+  const body = JSON.stringify(input);
+  const headers = await (await identity()).sign(body);
+  const response = await fetch("/api/ai", {
+    method: "POST",
+    referrerPolicy: "same-origin",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body,
+    signal: AbortSignal.timeout(95000),
+  });
+  const data = await response.json().catch(() => ({
+    error: "The AI service returned " + response.status + ". Please retry.",
+  }));
+  if (!response.ok) throw Error(data.error || "Gemini unavailable");
+  return data;
+}

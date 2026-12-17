@@ -53,6 +53,14 @@ export function item(url, data = {}) {
     "tags",
   ])
     r[k] = clean(data[k]);
+  if (
+    typeof data.thumbnail === "string" &&
+    data.thumbnail.length < 200000 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(data.thumbnail)
+  )
+    r.thumbnail = data.thumbnail;
+  if (typeof data.source === "string")
+    r.source = clean(data.source).slice(0, 70);
   r.author = r.author.replace(/^@/, "");
   return r;
 }

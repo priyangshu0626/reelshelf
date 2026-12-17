@@ -8,7 +8,7 @@ import {
   merge,
   readFiles,
 } from "../src/import.js";
-import { answer, find, enrich, demo, websites } from "../src/library.js";
+import { answer, find, enrich, websites } from "../src/library.js";
 import { zipSync, strToU8 } from "fflate";
 const href = "https://instagram.com/reel/A_C-a8/?igsh=123";
 test("canonical URLs, no profile URLs, trackers or misleading hosts", () => {
@@ -138,7 +138,10 @@ test("websites, titles, topics and queries are sourced from local fields", () =>
   assert.equal(find([r], "Which websites did I save?").length, 1);
   assert.equal(find([r], "my movies").length, 1);
   assert.equal(find([r], "travel").length, 0);
-  const rows = demo.map(enrich);
+  const rows = [
+    item(href, { caption: "Movie: Interstellar", author: "pixelbrief" }),
+    item(href, { caption: "Travel in Italy" }),
+  ].map(enrich);
   assert.match(answer(rows, "what movies did I save?").summary, /Interstellar/);
   assert.equal(find(rows, "travel Italy").length, 1);
   assert.equal(find(rows, "@pixelbrief").length, 1);

@@ -18,7 +18,7 @@ try {
   await page.goto(
     process.env.APP_URL || pathToFileURL(resolve("dist/index.html")).href,
   );
-  await page.waitForSelector("article");
+  await page.waitForSelector(".welcome");
   await page.evaluate(() => document.fonts.ready);
   const shot = async (name) => {
     if (process.env.SHOTS)
@@ -31,16 +31,8 @@ try {
   await page.waitForTimeout(310);
   await shot("mobile");
   assert.equal(await page.evaluate(() => document.body.scrollWidth), 390);
-  await click("Ask library");
-  await click("What movies did I save?");
-  await page.getByText(/Titles found include Interstellar/).waitFor();
-  await click("Close");
+  assert.equal(await page.locator("article").count(), 0);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await click("Websites");
-  assert.ok((await page.locator("article").count()) >= 3);
-  await click("All");
-  await click("List view");
-  await click("Grid view");
   await click("Import saves");
   await shot("import");
   const reel = "https://www.instagram.com/reel/ABCD123/";
@@ -93,6 +85,10 @@ try {
   assert.equal(await page.locator("article").count(), 2);
   await page.locator("aside").getByText("My films", { exact: true }).click();
   assert.equal(await page.locator("article").count(), 1);
+  await click("Ask library");
+  await click("What movies did I save?");
+  await page.getByText(/Titles found include Inception/).waitFor();
+  await click("Close");
   await click("Open Inception");
   await page.getByRole("link", { name: "https://example.com/" }).waitFor();
   await click("Edit details");
@@ -134,7 +130,7 @@ try {
   assert.equal(JSON.parse(buffer).items.length, 3);
   page.once("dialog", (d) => d.accept());
   await click("Clear library");
-  await page.getByText("Demo library", { exact: true }).first().waitFor();
+  await page.getByText("Your library is empty").waitFor();
   await click("Import saves");
   await page.locator("input[type=file]").setInputFiles({
     name: "backup.json",

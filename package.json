@@ -13,7 +13,9 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@ai-sdk/gateway": "^4.0.172",
     "@fontsource-variable/manrope": "^5.3.2",
+    "ai": "^7.1.10",
     "fflate": "^0.8.4",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.94.0",

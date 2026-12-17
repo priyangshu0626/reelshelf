@@ -484,12 +484,6 @@ article.checked {
   background: var(--bg);
   width: 100%;
 }
-.photo {
-  position: absolute;
-  inset: -1%;
-  background-image: url("./demo.png");
-  background-size: 400% 400%;
-}
 .c0 {
   --color: #6942cc;
   --bg: #f0ebff;
@@ -1384,4 +1378,98 @@ input {
   .quick .primary {
     font-size: 12px;
   }
+}
+
+.welcome {
+  max-width: 535px;
+  margin: clamp(44px, 15vh, 175px) auto;
+  text-align: center;
+}
+.introIcon {
+  width: 68px;
+  height: 68px;
+  border-radius: 22px;
+  background: var(--soft);
+  color: var(--accent);
+  margin: 0 auto 24px;
+  display: grid;
+  place-items: center;
+  transform: rotate(-7deg);
+}
+.introIcon svg {
+  width: 33px;
+  height: 33px;
+  fill: #dbd3ff;
+}
+.welcome h1 {
+  justify-content: center;
+}
+.welcome p {
+  margin: 14px auto 24px;
+  max-width: 420px;
+  line-height: 1.8;
+  color: #706f7e;
+}
+.guideBtn {
+  display: flex;
+  margin: 18px auto;
+  color: var(--accent);
+}
+.imported .badge {
+  min-width: 0;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  justify-content: flex-start;
+}
+.imported .meta small {
+  flex: none;
+}
+.sticky .title {
+  flex-wrap: wrap;
+}
+.tools {
+  flex-wrap: wrap;
+}
+@media (max-width: 650px) {
+  .tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .tools .analyze {
+    height: 34px;
+    padding: 0 10px;
+  }
+  .top .askbtn {
+    padding: 0;
+  }
+}
+.instaFrame {
+  width: 100%;
+  height: min(65vh, 570px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+.previewLinks {
+  margin-top: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--accent);
+}
+.previewLinks .askbtn {
+  padding: 0 10px;
+  height: 35px;
+  font-size: 12px;
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
 }
