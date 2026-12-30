@@ -302,7 +302,9 @@ export function ranked(rows, q) {
     score: 0,
   }));
   for (const word of words) {
-    const hits = docs.filter((d) => d.r.search.includes(word));
+    const hits = docs.filter((d) =>
+      word === "favorite" ? d.r.star : d.r.search.includes(word),
+    );
     const weight = 1 + Math.log((1 + rows.length) / (1 + hits.length));
     for (const d of hits) d.score += weight * (d.title.includes(word) ? 2 : 1);
   }
