@@ -269,7 +269,7 @@ export function sortSaves(list, sort) {
   return list.sort((a, b) => {
     if (sort === "A–Z") return byName(a.heading, b.heading);
     if (sort === "Creator")
-      return byName(a.author || "~", b.author || "~") || b.date - a.date;
+      return Number(Boolean(b.author)) - Number(Boolean(a.author)) || byName(a.author || "", b.author || "") || b.date - a.date;
     if (sort === "Collection")
       return (
         byName(a.folders[0] || "~", b.folders[0] || "~") || b.date - a.date
